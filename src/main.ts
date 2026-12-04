@@ -49,7 +49,8 @@ let tabCursor: TabCursor | null = null;
 let tabRenderFrame = 0;
 let tabCursorRow = -1;
 let tabUserScrollAt = 0;
-let tabSuppressScroll = false;
+/** Scroll events before this time come from our own (smooth) scrolling, not the user. */
+let tabOwnScrollUntil = 0;
 
 const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
 
@@ -302,14 +303,23 @@ function setupTab(): void {
  * Puts the row's top 8 px below the panel's top, so the rows after it fill the rest of the panel.
  * Only the tab view scrolls; the page itself does not move.
  */
+/**
+ * Turns the tab view like a page: it stays still while the current row is visible in the top two
+ * thirds of the panel, and once the row reaches the lower third (or leaves the view, after a jump
+ * back for a repeat) it scrolls so that row is at the top, leaving the coming rows below it.
+ */
 function scrollTabRow(rowIndex: number): void {
   const row = tabLayout?.rows[rowIndex];
   if (!row) return;
-  const max = Math.max(0, tabView.scrollHeight - tabView.clientHeight);
+  const top = tabView.scrollTop;
+  const view = tabView.clientHeight;
+  const visible = row.y >= top - 1 && row.y + row.height <= top + view + 1;
+  if (visible && row.y + row.height <= top + (view * 2) / 3) return;
+  const max = Math.max(0, tabView.scrollHeight - view);
   const target = clamp(row.y - 8, 0, max);
-  if (Math.abs(tabView.scrollTop - target) < 1) return;
-  tabSuppressScroll = true;
-  tabView.scrollTop = target;
+  if (Math.abs(top - target) < 1) return;
+  tabOwnScrollUntil = performance.now() + 900;
+  tabView.scrollTo({ top: target, behavior: 'smooth' });
 }
 
 function updateTabCursor(): void {
@@ -429,10 +439,7 @@ tabTrackSelect.addEventListener('change', () => {
 });
 
 tabView.addEventListener('scroll', () => {
-  if (tabSuppressScroll) {
-    tabSuppressScroll = false;
-    return;
-  }
+  if (performance.now() < tabOwnScrollUntil) return;
   tabUserScrollAt = performance.now();
 });
 
@@ -462,7 +469,7 @@ tabView.addEventListener('click', (event) => {
   const seconds = tickToSeconds(song, song.bars[found].startTick);
   if (engine) engine.seek(seconds);
   else pendingPosition = seconds;
-  // A click is a deliberate move, so scroll to that row now instead of waiting out the pause.
+  // A click is a deliberate move, so the user-scroll pause no longer applies.
   const at = tabLayout ? cursorAt(tabLayout, written, 0) : null;
   if (at) {
     tabCursorRow = at.row;
