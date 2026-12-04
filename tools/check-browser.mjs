@@ -73,7 +73,7 @@ try {
     const slider = document.getElementById('master');
     slider.value = '30';
     slider.dispatchEvent(new Event('input'));
-    return { volume: window.tabweft.engine.volumeValue, playing: window.tabweft.engine.playing };
+    return { volume: window.tabweft.engine.volume, playing: window.tabweft.engine.playing };
   })()`);
   check(Math.abs(master.volume - 0.3) < 1e-9, `master slider sets engine volume ${master.volume}`);
   check(master.playing, 'keeps playing after a master volume change');

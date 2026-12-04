@@ -47,9 +47,9 @@ The sound is Toneweft's synthesized instruments, not sampled guitars.
 - `src/convert/` turns the model into Toneweft song text: repeats unrolled, positions snapped to a
   20-tick grid and spelled as Toneweft durations, a bank instrument and role picked per track, and
   each track on its own Toneweft layer so the page can fade it.
-- `src/convert/levels.ts` is a generated loudness table: every bank instrument the converter can
-  pick, measured with BS.1770-4 gated loudness. The converter sets each track's default `vol=` from
-  it, so a part keeps its planned level whatever Sound is chosen.
+- Default track volumes come from Toneweft's `PATCH_LOUDNESS` table: every bank instrument's
+  playing loudness, measured with BS.1770-4 gated loudness. The converter sets each track's `vol=`
+  from it, so a part keeps its planned level whatever Sound is chosen.
 - `src/ui/tabLayout.ts` turns a staff's bars into rows of tablature in pure code (no DOM), and
   `src/ui/tab.ts` draws those rows as SVG and moves the playback cursor.
 - `src/main.ts` is the page. A change of speed or track sound converts the file again and reloads
@@ -61,14 +61,14 @@ checked with Toneweft's own tools (`npx toneweft check`, `npx toneweft balance`)
 ### How default volumes are chosen
 
 A track's default `vol=` comes from the measured loudness of its bank instrument and its role. The
-lead sits at a reference level, chords 2 dB under it, bass 3 dB under it, drums 1 dB under it, and
+lead sits at a reference level, chords 2 dB under it, bass 5 dB under it, drums level with it, and
 the other pitched roles 4 dB under it (the lead's reference is -27 LUFS at the track). Because
 `vol=` is a linear gain, the value is `10^((target - measured) / 20)`. A quiet instrument that needs
 more than 1 is written as `vol=1 vol.studio=<gain>` (Toneweft allows up to 4 there), so every sound
-in a Sound menu reaches its target. `npm run measure:levels` renders a short phrase on every instrument
-in headless Chromium through the real engine and rewrites `src/convert/levels.ts`; it and
-`npm run check:balance` use Toneweft's balance and gated-loudness measurement, so the defaults can
-be checked with the same numbers Toneweft's own tools report.
+in a Sound menu reaches its target. The measured loudness is Toneweft's `PATCH_LOUDNESS` (made by
+its `npm run patch-levels`, ported from Drumline Radio), and `npm run check:balance` runs Toneweft's
+balance check on a converted file, so the defaults are checked with the same numbers Toneweft's
+own tools report.
 
 ## Commands
 
@@ -81,7 +81,6 @@ npm run build                        # typecheck + production build in dist/
 npm run check:gp -- <folder|file>    # convert Guitar Pro files and parse the results with Toneweft
 npm run check:gp -- <folder> --write tmp/out   # ... and save each conversion as a .song file
 npm run check:balance -- <file>      # convert a file and run Toneweft's balance check on it
-npm run measure:levels               # re-measure the bank instruments and rewrite src/convert/levels.ts
 npm run check:browser                # headless browser check of the page with the example
 npm run check:browser -- song.gp     # ... with your own file
 node tools/make-demo.ts              # rebuild public/demo.gp, demo.gp5 and demo.gpx, the example and test fixtures
@@ -93,10 +92,9 @@ one). It runs muted and starts and stops its own server.
 ## Toneweft
 
 Toneweft is installed from GitHub at a pinned commit, like the games that use it. To move to a
-newer Toneweft, change the commit in `package.json`, run `npm install`, then `npm run measure:levels`,
-commit the regenerated `src/convert/levels.ts`, and run `npm test`, `npm run check:browser` and
-`npm run build`. Engine changes (a new guitar sound or technique) belong in Toneweft as general
-features, not here.
+newer Toneweft, change the commit in `package.json`, run `npm install`, then `npm test`,
+`npm run check:balance -- public/demo.gp`, `npm run check:browser` and `npm run build`. Engine
+changes (a new guitar sound or technique) belong in Toneweft as general features, not here.
 
 ## Credits
 

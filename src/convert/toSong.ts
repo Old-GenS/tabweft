@@ -9,11 +9,10 @@
 // time-signature changes, and drums by General MIDI number. Grace notes, vibrato, harmonics,
 // let-ring, tremolo picking and lyrics are not played.
 
-import { INSTRUMENTS, midiName, ROLE_RANGES, type PitchedRole, type Role, type StyleId } from 'toneweft';
+import { INSTRUMENTS, midiName, PATCH_LOUDNESS, ROLE_RANGES, type PitchedRole, type Role, type StyleId } from 'toneweft';
 import type { GpBeat, GpScore, GpTrack } from '../gp/model.ts';
 import { DURATIONS, MIN_TICKS, snap, spell } from './durations.ts';
 import { drumName, isBassTrack, patchFor, soundChoicesFor } from './instruments.ts';
-import { PATCH_LOUDNESS } from './levels.ts';
 import { playOrder } from './repeats.ts';
 
 export interface ConvertOptions {
@@ -50,7 +49,7 @@ const TARGET_LUFS = -27;
 const MAX_GAIN = 4;
 /** How far each role sits under the lead's reference loudness. */
 const ROLE_OFFSET: Record<Role, number> = {
-  lead: 0, lead2: -4, counter: -4, pad: -4, chords: -2, bass: -3, arp: -4, drums: -1,
+  lead: 0, lead2: -4, counter: -4, pad: -4, chords: -2, bass: -5, arp: -4, drums: 0,
 };
 
 /**

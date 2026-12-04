@@ -6,7 +6,7 @@ import { DURATIONS, spell } from '../src/convert/durations.ts';
 import {
   BASS_SOUNDS, drumName, GUITAR_SOUNDS, patchFor, soundChoicesFor,
 } from '../src/convert/instruments.ts';
-import { PATCH_LOUDNESS } from '../src/convert/levels.ts';
+import { PATCH_LOUDNESS } from 'toneweft';
 import { playOrder } from '../src/convert/repeats.ts';
 import type { GpMasterBar, GpScore } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
