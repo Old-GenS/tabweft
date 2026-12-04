@@ -71,6 +71,19 @@ export interface GpBeat {
   notes: GpNote[];
 }
 
+/** One point of a bend curve: where in the note (0 to 1) and how far from the fretted pitch. */
+export interface GpBendPoint {
+  pos: number;
+  /** Semitone offset from the fretted pitch; may be fractional. */
+  semis: number;
+}
+
+/** A bend curve through the note's own written duration. */
+export interface GpBend {
+  /** Sorted by pos; always at least two points, the first at 0 and the last at 1. */
+  points: GpBendPoint[];
+}
+
 export interface GpNote {
   /** Sounding MIDI pitch (for drums, the General MIDI percussion number). */
   midi: number;
@@ -86,8 +99,8 @@ export interface GpNote {
   fret: number | null;
   tieOrigin: boolean;
   tieDestination: boolean;
-  /** Bend in semitones: from, optional middle, to. */
-  bend: { origin: number; middle: number | null; destination: number } | null;
+  /** The note's bend curve, or null when it has none (or a bend that never leaves 0). */
+  bend: GpBend | null;
   /** Slide flags from the file: 1 shift slide, 2 legato slide, 4 slide out down, 8 out up. */
   slide: number;
   hammer: boolean;
@@ -95,4 +108,20 @@ export interface GpNote {
   palmMute: boolean;
   ghost: boolean;
   accent: boolean;
+}
+
+/**
+ * Builds a stored bend from the points a file gives: points are sorted, clamped to the note, and
+ * extended to pos 0 and 1 with the nearest value. A bend whose points are all 0 is no bend.
+ */
+export function normalizeBend(points: GpBendPoint[]): GpBend | null {
+  if (points.length === 0 || points.every((point) => point.semis === 0)) return null;
+  const sorted = points
+    .map((point) => ({ pos: Math.min(1, Math.max(0, point.pos)), semis: point.semis }))
+    .sort((a, b) => a.pos - b.pos);
+  if (sorted[0].pos !== 0) sorted.unshift({ pos: 0, semis: sorted[0].semis });
+  if (sorted[sorted.length - 1].pos !== 1) {
+    sorted.push({ pos: 1, semis: sorted[sorted.length - 1].semis });
+  }
+  return { points: sorted };
 }

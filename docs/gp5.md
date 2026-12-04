@@ -164,6 +164,7 @@ it, which Tabweft ignores.
 
 ## What Tabweft keeps
 
-Tabweft turns grace notes into a grace beat before their beat, as the GPIF reader does. A bend's
-first and last points become its origin and destination. A point between them that rises above both
-becomes the middle (a bend and release).
+Tabweft turns grace notes into a grace beat before their beat, as the GPIF reader does. A bend keeps
+every point: its position is position / 60 through the note and its value is value / 50 semitones
+from the fretted pitch. Points are sorted and the curve is extended to the note's start and end with
+the nearest point's value. Grace notes have no bend.

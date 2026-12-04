@@ -9,7 +9,7 @@
 // RSE settings, colours) is read and skipped so the stream stays aligned.
 
 import { BinaryReader } from './binary.ts';
-import type { GpBar, GpBeat, GpMasterBar, GpNote, GpScore, GpTempo, GpTrack } from './model.ts';
+import { normalizeBend, type GpBar, type GpBeat, type GpMasterBar, type GpNote, type GpScore, type GpTempo, type GpTrack } from './model.ts';
 
 const PREFIX = 'FICHIER GUITAR PRO v';
 
@@ -406,22 +406,13 @@ export function readGp5(bytes: Uint8Array): GpScore {
     r.i32();
     const count = r.i32();
     if (count < 0 || count > MAX_POINTS) throw new Error(`bad bend point count ${count}`);
-    const values: number[] = [];
+    const points = [];
     for (let i = 0; i < count; i += 1) {
-      r.i32(); // position
-      values.push(r.i32() / 50); // 100 is a whole tone: two semitones
+      const position = r.i32();
+      points.push({ pos: position / 60, semis: r.i32() / 50 }); // 100 is a whole tone
       r.u8(); // vibrato
     }
-    if (values.length === 0) return null;
-    const origin = values[0];
-    const destination = values[values.length - 1];
-    // A bend and release (or a pre-bend and release) peaks or dips between its ends.
-    let middle: number | null = null;
-    for (const value of values.slice(1, -1)) {
-      if (value > Math.max(origin, destination) && (middle === null || value > middle)) middle = value;
-    }
-    if (middle === null && values.every((x) => x === 0)) return null;
-    return { origin, middle, destination };
+    return normalizeBend(points);
   }
 
   function skipBeatEffects(): void {

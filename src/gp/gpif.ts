@@ -5,7 +5,7 @@
 // The score links its parts by id: master bars list one bar id per staff of every track, a bar
 // lists voice ids, a voice lists beat ids, a beat lists note ids and points at a rhythm.
 
-import type { GpBar, GpBeat, GpMasterBar, GpNote, GpScore, GpStaff, GpTempo, GpTrack } from './model.ts';
+import { normalizeBend, type GpBar, type GpBeat, type GpMasterBar, type GpNote, type GpScore, type GpStaff, type GpTempo, type GpTrack } from './model.ts';
 import { child, children, ids, parseXml, text, type XmlElement } from './xml.ts';
 import { isZip, readZipEntry } from './zip.ts';
 
@@ -230,13 +230,26 @@ export function parseGpif(xml: string): GpScore {
     let bend: GpNote['bend'] = null;
     if (property(props, 'Bended')) {
       // GPIF bend values are in hundredths of a whole tone: 100 is a full bend, two semitones.
+      // Offsets are percentages of the note; a missing offset keeps the value at its usual place.
       const semis = (v: number | null) => (v === null ? 0 : v / 50);
-      const middle = value('BendMiddleValue');
-      bend = {
-        origin: semis(value('BendOriginValue')),
-        middle: middle === null ? null : semis(middle),
-        destination: semis(value('BendDestinationValue')),
+      const pos = (name: string, fallback: number) => {
+        const offset = value(name);
+        return (offset === null ? fallback : offset) / 100;
       };
+      const points = [{ pos: pos('BendOriginOffset', 0), semis: semis(value('BendOriginValue')) }];
+      const middle = value('BendMiddleValue');
+      if (middle !== null) {
+        const first = value('BendMiddleOffset1');
+        const second = value('BendMiddleOffset2');
+        if (first === null && second === null) {
+          points.push({ pos: 0.5, semis: semis(middle) });
+        } else {
+          if (first !== null) points.push({ pos: first / 100, semis: semis(middle) });
+          if (second !== null) points.push({ pos: second / 100, semis: semis(middle) });
+        }
+      }
+      points.push({ pos: pos('BendDestinationOffset', 100), semis: semis(value('BendDestinationValue')) });
+      bend = normalizeBend(points);
     }
     const accent = int(text(note, 'Accent'));
     return {

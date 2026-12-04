@@ -100,17 +100,19 @@ describe('demo.gp', () => {
 
   it('unrolls the repeat and its endings', async () => {
     const result = convert(await readGuitarPro(demo));
-    expect(result.barSource).toEqual([1, 2, 3, 4, 1, 2, 3, 5, 6, 7, 8]);
+    expect(result.barSource).toEqual([1, 2, 3, 4, 1, 2, 3, 5, 6, 7, 8, 9]);
     expect(result.sections.get(1)).toBe('A Riff');
-    expect(result.sections.get(9)).toBe('B Outro');
-    expect(result.text).toContain('@bar 9 tempo=88');
+    expect(result.sections.get(10)).toBe('B Outro');
+    expect(result.text).toContain('@bar 10 tempo=88');
   });
 
   it('writes ties, bends, slides, palm mutes, triplets and drums', async () => {
     const { text: song } = convert(await readGuitarPro(demo));
     expect(song).toContain('D3/2~ D3/4');
-    expect(song).toContain('A3/8^ B3/8');
+    expect(song).toContain('A3/32t^ A#3/32t~ A#3/64^ B3/16..~ B3/8t');
     expect(song).toContain('A3/4^ B3/4');
+    expect(song).toContain('C#3/4.~ C#3/64t~ C#3/4');
+    expect(song).toContain('B2/32t^ C3/32t~ C3/64^ C#3/16t^ C3/16t~ C3/64t^ B2/8t~ B2/64');
     expect(song).toContain("E2/8'");
     expect(song).toContain('B3/8t');
     expect(song).toContain('[k h]/8');
@@ -119,7 +121,7 @@ describe('demo.gp', () => {
   it('scales the tempo and mutes tracks', async () => {
     const result = convert(await readGuitarPro(demo), { speed: 0.5, muted: new Set(['drums']) });
     expect(result.text).toContain('tempo: 50');
-    expect(result.text).toContain('@bar 9 tempo=44');
+    expect(result.text).toContain('@bar 10 tempo=44');
     expect(result.text).toMatch(/track drums role=drums layer=drums inst=bank:studio-kit vol=0\n/);
   });
 

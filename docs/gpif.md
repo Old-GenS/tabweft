@@ -82,6 +82,12 @@ GP6 writes the same `score.gpif` layout with these differences, all read by `src
 - `<Tie origin destination>`: a destination note continues the previous note of the same pitch.
 - Bends: `Bended`, then `BendOriginValue`, `BendMiddleValue`, `BendDestinationValue` (each
   `<Float>`, in hundredths of a whole tone: 100 is two semitones) and matching `...Offset` values.
+  The reader keeps every point: the origin at `BendOriginOffset` (default 0), the middle value at
+  `BendMiddleOffset1` and `BendMiddleOffset2` when present (a plateau between them, or at 50% when
+  the middle value has no offset), and the destination at `BendDestinationOffset` (default 100).
+  Offsets are percentages of the note, so a point is at offset / 100 through the note and its value
+  is value / 50 semitones from the fretted pitch. The model sorts the points and extends the curve
+  to the note's start and end with the nearest point's value.
 - `Slide` `<Flags>`: 1 shift slide, 2 legato slide, 4 slide out down, 8 slide out up, 16 and 32
   slide in from below and above, 64 and 128 pick slides.
 - `PalmMuted`, `Muted` (dead note), `HopoOrigin` (hammer-on or pull-off), each with `<Enable/>`.

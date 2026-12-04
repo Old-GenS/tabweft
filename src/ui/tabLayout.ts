@@ -282,13 +282,12 @@ function layoutBar(
       }
       glyphs.push({ x: noteX, y, text, small: item.small });
       if (note.bend) {
-        labels.push({
-          x: noteX,
-          y: top - 9,
-          text: bendText(note.bend.destination),
-          kind: 'bend',
-          anchor: 'middle',
-        });
+        const points = note.bend.points;
+        const peak = Math.max(...points.map((point) => Math.abs(point.semis)));
+        let text = bendText(peak);
+        if (Math.abs(points[0].semis) > 1e-9) text = `pre ${text}`;
+        if (Math.abs(points[points.length - 1].semis) < peak - 1e-9) text += ' rel';
+        labels.push({ x: noteX, y: top - 9, text, kind: 'bend', anchor: 'middle' });
       }
     }
 

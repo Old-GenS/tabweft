@@ -46,6 +46,8 @@ describe('tab layout', () => {
   it('labels the bend and palm mutes, and marks the repeat start', () => {
     expect(bar(layout, 1).labels.some((label) => label.kind === 'bend' && label.text === 'full'))
       .toBe(true);
+    expect(bar(layout, 5).labels.filter((label) => label.kind === 'bend').map((label) => label.text))
+      .toEqual(['full', 'full rel']);
     expect(bar(layout, 0).labels.some((label) => label.kind === 'pm' && label.text === 'PM'))
       .toBe(true);
     expect(bar(layout, 0).line.start).toBe('|:');
