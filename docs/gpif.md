@@ -11,9 +11,17 @@ A `.gp` file is a zip archive (stored or deflate entries). The score is `Content
 XML. Other entries (`BinaryStylesheet`, `LayoutConfiguration`, `PartConfiguration`,
 `Preferences.json`, `VERSION`, sometimes audio) are layout and playback settings Tabweft ignores.
 
-Guitar Pro 6 (`.gpx`) files start with `BCFZ` or `BCFS`: the same GPIF score inside Arobas's own
-compressed container. Tabweft recognises them and does not read them yet. Guitar Pro 3-5 files are
-a different binary format, described in [gp5.md](gp5.md).
+Guitar Pro 6 (`.gpx`) files use Arobas's own container, either `BCFZ` (compressed) or `BCFS`
+(uncompressed). A `BCFS` image is a 4-byte header followed by 0x1000-byte sectors; sector 0 is
+unused. A sector whose first int32 is 2 is a file entry: a null-terminated name at entry offset 4,
+the file size (int32) at 0x8C, and from 0x94 a list of int32 sector indexes ended by 0. The file's
+bytes are those sectors concatenated and cut to the file size. `BCFZ` is the 4-byte header, an
+int32 expected length, then a bit stream (bits read most significant first within each byte). A 1
+flag is a back-reference: a 4-bit word size, then an offset and size of that many bits each, read
+least significant bit first, copying that many bytes back from the end of the output (byte by byte,
+so an overlapping copy works). A 0 flag is a literal run: a 2-bit reversed size, then that many
+bytes. The result is the BCFS image, whose `score.gpif` is the same UTF-8 GPIF XML. Guitar Pro 3-5
+files are a different binary format, described in [gp5.md](gp5.md).
 
 ## Score layout
 
@@ -49,6 +57,20 @@ Rhythms/Rhythm id      <NoteValue>, <AugmentationDot count>, <PrimaryTuplet num 
 - A drum kit's articulations are `<InstrumentSet><Elements><Element><Articulations><Articulation>`;
   a drum note's `<InstrumentArticulation>` indexes that flat list, and the articulation's
   `<OutputMidiNumber>` is the General MIDI drum. The note's own `Midi` property is not the drum.
+
+## Guitar Pro 6 differences
+
+GP6 writes the same `score.gpif` layout with these differences, all read by `src/gp/gpif.ts`:
+
+- A track has `<GeneralMidi>` with `<Program>` and `<PrimaryChannel>` instead of `<Sounds>` and
+  `<MidiConnection>`. The reader takes the channel from either, and a track is drums when its
+  instrument type is a drum kit, its channel is 9, its `GeneralMidi` table is `Percussion`, or its
+  `<Instrument ref>` names a drum kit (`d-kit`).
+- `Tuning` and `CapoFret` are properties of the track rather than each staff.
+- A GP6 drum track has no `<InstrumentSet>`/`<Elements>`. Its notes name an `Element` and a
+  `Variation` instead of an articulation index. The table in `gpif.ts` maps those to General MIDI
+  drums. Its element names and variations follow alphaTab's GP6 mapping; where GP6 has no separate
+  General MIDI drum the element's main hit is used. A note's own `Midi` property is the fallback.
 
 ## Notes
 

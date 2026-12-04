@@ -9,14 +9,11 @@ Live: https://old-gens.github.io/tabweft/
 
 ## What it does
 
-- Opens Guitar Pro 7 and 8 files (`.gp`) and Guitar Pro 3, 4 and 5 files (`.gp3`, `.gp4`, `.gp5`)
-  by file picker or drag and drop, plus a built-in example.
+- Opens Guitar Pro 7 and 8 files (`.gp`) and Guitar Pro 3, 4, 5 and 6 files (`.gp3`, `.gp4`,
+  `.gp5`, `.gpx`) by file picker or drag and drop, plus a built-in example.
 - Plays every track, with a track list to mute parts, a style picker (Toneweft's nine styles), a
   speed control from 25% to 150%, a seek bar showing the bar and section, and a bar loop.
 - Shows the converted Toneweft song text and saves it as a `.song` file.
-
-Guitar Pro 6 (`.gpx`) files are recognised but not read yet; the page says so and suggests saving
-the file as `.gp`.
 
 ### What carries over
 
@@ -32,14 +29,15 @@ The sound is Toneweft's synthesized instruments, not sampled guitars, and there 
 ## How it works
 
 ```text
-.gp file       -> zip reader -> score.gpif (XML) -> GPIF reader -+
-.gp3/.gp4/.gp5 -> GP3-5 binary reader ---------------------------+-> score model -> converter -> Toneweft song text -> Toneweft engine
+.gp file       -> zip reader --------> score.gpif (XML) -> GPIF reader -+
+.gpx file      -> BCFZ/BCFS reader --> score.gpif (XML) -> GPIF reader -+
+.gp3/.gp4/.gp5 -> GP3-5 binary reader ----------------------------------+-> score model -> converter -> Toneweft song text -> Toneweft engine
 ```
 
 - `src/gp/` reads the file into a format-neutral model (`src/gp/model.ts`). Guitar Pro 7/8: a zip
   reader on the platform's `DecompressionStream`, a small XML reader and the GPIF reader
-  ([docs/gpif.md](docs/gpif.md)). Guitar Pro 3-5: a byte reader and the binary reader
-  ([docs/gp5.md](docs/gp5.md)).
+  ([docs/gpif.md](docs/gpif.md)). Guitar Pro 6: a BCFZ/BCFS reader for the same GPIF XML. Guitar
+  Pro 3-5: a byte reader and the binary reader ([docs/gp5.md](docs/gp5.md)).
 - `src/convert/` turns the model into Toneweft song text: repeats unrolled, positions snapped to a
   20-tick grid and spelled as Toneweft durations, a bank instrument and role picked per track.
 - `src/main.ts` is the page. Muting a track or changing the speed converts the file again and
@@ -60,7 +58,7 @@ npm run check:gp -- <folder|file>    # convert Guitar Pro files and parse the re
 npm run check:gp -- <folder> --write tmp/out   # ... and save each conversion as a .song file
 npm run check:browser                # headless browser check of the page with the example
 npm run check:browser -- song.gp     # ... with your own file
-node tools/make-demo.ts              # rebuild public/demo.gp and demo.gp5, the example and test fixtures
+node tools/make-demo.ts              # rebuild public/demo.gp, demo.gp5 and demo.gpx, the example and test fixtures
 ```
 
 `check:browser` needs a Chromium-family browser (Edge, Chromium or Chrome; `BROWSER_PATH` picks
@@ -80,9 +78,10 @@ are our own code. We could write them thanks to these open-source projects, whos
 out the formats and shared what they found:
 
 - [alphaTab](https://github.com/CoderLine/alphaTab) (MPL-2.0), by Daniel Kuschny and contributors.
-  Its GPIF parser and GP3-5 importer were the main reference for both of Tabweft's readers (read,
-  not copied). Its test files are what Tabweft is checked against locally: all of its GP3, GP4,
-  GP5 and GP7 test scores convert and play. They are not part of this repository.
+  Its GPIF parser and GP3-5 importer were the main reference for those readers, and its
+  `GpxFileSystem` was the reference for the GP6 container (read, not copied). Its test files are
+  what Tabweft is checked against locally: all of its GP3, GP4, GP5, GP6 and GP7 test scores
+  convert and play. They are not part of this repository.
 - [PyGuitarPro](https://github.com/Perlence/PyGuitarPro) (LGPL-3.0), whose reader for the GP3-5
   binary format was a second reference for how the versions differ.
 - [TuxGuitar](https://github.com/helge17/tuxguitar) (LGPL-2.1), the open-source tablature editor,

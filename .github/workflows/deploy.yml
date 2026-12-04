@@ -28,6 +28,7 @@ jobs:
       - run: npm test
       - run: npm run check:gp -- public/demo.gp
       - run: npm run check:gp -- public/demo.gp5
+      - run: npm run check:gp -- public/demo.gpx
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:

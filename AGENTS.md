@@ -28,7 +28,7 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
   is picked up by moving the pin.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.
-- Every reader (GP7/8, GP3-5, later GP6) fills the same model; the converter should not need to
+- Every reader (GP7/8, GP6, GP3-5) fills the same model; the converter should not need to
   know which format a score came from.
 - The Guitar Pro format is not published. When reading something new, learn the layout from real
   files and open-source readers (alphaTab, TuxGuitar, PyGuitarPro), write our own code, and note
@@ -36,8 +36,8 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
   read it, don't copy it.
 - Don't commit other people's Guitar Pro files, including open-source projects' test files. Test
   against them locally with `npm run check:gp`. The committed example and fixtures,
-  `public/demo.gp` and `public/demo.gp5`, are built from scratch by `tools/make-demo.ts`; change
-  that script, not the files.
+  `public/demo.gp`, `public/demo.gp5` and `public/demo.gpx`, are built from scratch by
+  `tools/make-demo.ts`; change that script, not the files.
 - Files a user opens stay in their browser. Nothing is uploaded or stored.
 - Before committing: `npm test`, `npm run typecheck`, `npm run build`, and for page or converter
   changes `npm run check:browser`. Unit tests can't hear the result: for converter changes, also

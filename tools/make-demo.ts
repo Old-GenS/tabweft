@@ -1,9 +1,9 @@
-// Writes public/demo.gp and public/demo.gp5: a short original riff as a Guitar Pro 7 file and as
-// a Guitar Pro 5 file, both built from scratch here. demo.gp is the page's example file; both are
-// the tests' fixtures, and the tests check that the two read to the same notes. The riff exercises
-// what the importer handles: three tracks (guitar, bass, drums), palm mutes, a bend, a legato
-// slide, a tie, a chord, triplets, a repeat with two alternate endings, a tempo change and two
-// sections.
+// Writes public/demo.gp, public/demo.gp5 and public/demo.gpx: a short original riff as a Guitar
+// Pro 7 file, a Guitar Pro 5 file and a Guitar Pro 6 file, all built from scratch here. demo.gp is
+// the page's example file; all three are the tests' fixtures, and the tests check that they read
+// to the same notes. The riff exercises what the importer handles: three tracks (guitar, bass,
+// drums), palm mutes, a bend, a legato slide, a tie, a chord, triplets, a repeat with two alternate
+// endings, a tempo change and two sections.
 //   node tools/make-demo.ts [out folder]
 import { writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
@@ -48,6 +48,8 @@ const groove = (): BeatSpec[] => Array.from({ length: 8 }, (_, i) =>
 const drums: BeatSpec[][] = [groove(), groove(), groove(), groove(), groove(), groove(), groove(), [b('Whole', [], { drums: [0, 3] })]];
 
 const ARTICULATIONS = [['Kick (hit)', 36], ['Snare (hit)', 38], ['Hi-Hat (closed)', 42], ['Crash (hit)', 49]] as const;
+// The GP6 Element/Variation pairs for the same four drum hits, in articulation order.
+const GP6_DRUM_ARTICULATIONS = [[0, 0], [1, 0], [10, 0], [13, 0]] as const;
 
 // ---------------------------------------------------------------------------------- GPIF writer
 const rhythms: string[] = [];
@@ -56,6 +58,7 @@ const beatsXml: string[] = [];
 const notesXml: string[] = [];
 const voicesXml: string[] = [];
 const barsXml: string[] = [];
+let gp6Notes = false;
 
 function rhythm(value: string, triplet: boolean): number {
   const key = `${value}${triplet ? 't' : ''}`;
@@ -72,7 +75,12 @@ function bar(beats: BeatSpec[], tuning: number[] | null): number {
     if (spec.drums) {
       for (const art of spec.drums) {
         noteIds.push(notesXml.length);
-        notesXml.push(`<Note id="${notesXml.length}"><InstrumentArticulation>${art}</InstrumentArticulation><Properties /></Note>`);
+        if (gp6Notes) {
+          const [element, variation] = GP6_DRUM_ARTICULATIONS[art];
+          notesXml.push(`<Note id="${notesXml.length}"><Properties><Property name="Element"><Element>${element}</Element></Property><Property name="Variation"><Variation>${variation}</Variation></Property></Properties></Note>`);
+        } else {
+          notesXml.push(`<Note id="${notesXml.length}"><InstrumentArticulation>${art}</InstrumentArticulation><Properties /></Note>`);
+        }
       }
     }
     for (const [string, fret] of spec.notes) {
@@ -112,28 +120,50 @@ const parts = [
   { bars: bass, tuning: BASS_TUNING },
   { bars: drums, tuning: null },
 ];
-const masterBars = guitar.map((_, m) => {
-  const ids = parts.map((p) => bar(p.bars[m], p.tuning));
-  const extra: string[] = [];
-  if (m === 0) extra.push('<Section><Letter>A</Letter><Text>Riff</Text></Section><Repeat start="true" end="false" count="0" />');
-  if (m === 3) extra.push('<Repeat start="false" end="true" count="2" /><AlternateEndings>1</AlternateEndings>');
-  if (m === 4) extra.push('<AlternateEndings>2</AlternateEndings>');
-  if (m === 5) extra.push('<Section><Letter>B</Letter><Text>Outro</Text></Section>');
-  return `<MasterBar><Key><AccidentalCount>1</AccidentalCount><Mode>Minor</Mode></Key><Time>4/4</Time>${extra.join('')}<Bars>${ids.join(' ')}</Bars></MasterBar>`;
-});
 
 const staff = (tuning: number[]) => `<Staves><Staff><Properties><Property name="CapoFret"><Fret>0</Fret></Property><Property name="Tuning"><Pitches>${tuning.join(' ')}</Pitches></Property></Properties></Staff></Staves>`;
 const tempo = (barIndex: number, bpm: number) => `<Automation><Type>Tempo</Type><Linear>false</Linear><Bar>${barIndex}</Bar><Position>0</Position><Visible>true</Visible><Value>${bpm} 2</Value></Automation>`;
 
-const gpif = `<?xml version="1.0" encoding="utf-8"?>
+const gp7Tracks = [
+  `<Track id="0"><Name><![CDATA[Clean Guitar]]></Name><InstrumentSet><Name>Electric Guitar</Name><Type>electricGuitar</Type></InstrumentSet>${staff(GUITAR_TUNING)}<Sounds><Sound><MIDI><LSB>0</LSB><MSB>0</MSB><Program>27</Program></MIDI></Sound></Sounds><MidiConnection><PrimaryChannel>0</PrimaryChannel></MidiConnection></Track>`,
+  `<Track id="1"><Name><![CDATA[Bass]]></Name><InstrumentSet><Name>Electric Bass</Name><Type>electricBass</Type></InstrumentSet>${staff(BASS_TUNING)}<Sounds><Sound><MIDI><LSB>0</LSB><MSB>0</MSB><Program>33</Program></MIDI></Sound></Sounds><MidiConnection><PrimaryChannel>2</PrimaryChannel></MidiConnection></Track>`,
+  `<Track id="2"><Name><![CDATA[Drums]]></Name><InstrumentSet><Name>Drums</Name><Type>drumKit</Type><Elements><Element><Name>Kit</Name><Type>kit</Type><Articulations>${ARTICULATIONS.map(([name, midi]) => `<Articulation><Name>${name}</Name><OutputMidiNumber>${midi}</OutputMidiNumber></Articulation>`).join('')}</Articulations></Element></Elements></InstrumentSet><MidiConnection><PrimaryChannel>9</PrimaryChannel></MidiConnection></Track>`,
+].join('\n');
+
+// GP6 keeps tuning and capo in the track's own Properties and names the MIDI program in
+// GeneralMidi. A drum kit is just a track on channel 9 with no InstrumentSet.
+const gp6Properties = (tuning: number[]) => `<Properties><Property name="Tuning"><Pitches>${tuning.join(' ')}</Pitches></Property><Property name="CapoFret"><Fret>0</Fret></Property></Properties>`;
+const gp6Tracks = [
+  `<Track id="0"><Name><![CDATA[Clean Guitar]]></Name><Instrument ref="s-gtr6" /><GeneralMidi table="Instrument"><Program>27</Program><Port>0</Port><PrimaryChannel>0</PrimaryChannel></GeneralMidi>${gp6Properties(GUITAR_TUNING)}</Track>`,
+  `<Track id="1"><Name><![CDATA[Bass]]></Name><Instrument ref="a-bass4" /><GeneralMidi table="Instrument"><Program>33</Program><Port>0</Port><PrimaryChannel>2</PrimaryChannel></GeneralMidi>${gp6Properties(BASS_TUNING)}</Track>`,
+  `<Track id="2"><Name><![CDATA[Drums]]></Name><GeneralMidi table="Percussion"><Port>0</Port><PrimaryChannel>9</PrimaryChannel></GeneralMidi></Track>`,
+].join('\n');
+
+function buildScore(gp6: boolean): string {
+  gp6Notes = gp6;
+  rhythms.length = 0;
+  rhythmIds.clear();
+  beatsXml.length = 0;
+  notesXml.length = 0;
+  voicesXml.length = 0;
+  barsXml.length = 0;
+  const masterBars = guitar.map((_, m) => {
+    const ids = parts.map((p) => bar(p.bars[m], p.tuning));
+    const extra: string[] = [];
+    if (m === 0) extra.push('<Section><Letter>A</Letter><Text>Riff</Text></Section><Repeat start="true" end="false" count="0" />');
+    if (m === 3) extra.push('<Repeat start="false" end="true" count="2" /><AlternateEndings>1</AlternateEndings>');
+    if (m === 4) extra.push('<AlternateEndings>2</AlternateEndings>');
+    if (m === 5) extra.push('<Section><Letter>B</Letter><Text>Outro</Text></Section>');
+    return `<MasterBar><Key><AccidentalCount>1</AccidentalCount><Mode>Minor</Mode></Key><Time>4/4</Time>${extra.join('')}<Bars>${ids.join(' ')}</Bars></MasterBar>`;
+  });
+  const tracks = gp6 ? gp6Tracks : gp7Tracks;
+  return `<?xml version="1.0" encoding="utf-8"?>
 <GPIF>
-<GPVersion>7</GPVersion>
+<GPVersion>${gp6 ? 6 : 7}</GPVersion>
 <Score><Title><![CDATA[Tabweft Demo]]></Title><Artist><![CDATA[Tabweft]]></Artist></Score>
 <MasterTrack><Tracks>0 1 2</Tracks><Automations>${tempo(0, 100)}${tempo(5, 88)}</Automations></MasterTrack>
 <Tracks>
-<Track id="0"><Name><![CDATA[Clean Guitar]]></Name><InstrumentSet><Name>Electric Guitar</Name><Type>electricGuitar</Type></InstrumentSet>${staff(GUITAR_TUNING)}<Sounds><Sound><MIDI><LSB>0</LSB><MSB>0</MSB><Program>27</Program></MIDI></Sound></Sounds><MidiConnection><PrimaryChannel>0</PrimaryChannel></MidiConnection></Track>
-<Track id="1"><Name><![CDATA[Bass]]></Name><InstrumentSet><Name>Electric Bass</Name><Type>electricBass</Type></InstrumentSet>${staff(BASS_TUNING)}<Sounds><Sound><MIDI><LSB>0</LSB><MSB>0</MSB><Program>33</Program></MIDI></Sound></Sounds><MidiConnection><PrimaryChannel>2</PrimaryChannel></MidiConnection></Track>
-<Track id="2"><Name><![CDATA[Drums]]></Name><InstrumentSet><Name>Drums</Name><Type>drumKit</Type><Elements><Element><Name>Kit</Name><Type>kit</Type><Articulations>${ARTICULATIONS.map(([name, midi]) => `<Articulation><Name>${name}</Name><OutputMidiNumber>${midi}</OutputMidiNumber></Articulation>`).join('')}</Articulations></Element></Elements></InstrumentSet><MidiConnection><PrimaryChannel>9</PrimaryChannel></MidiConnection></Track>
+${tracks}
 </Tracks>
 <MasterBars>${masterBars.join('\n')}</MasterBars>
 <Bars>${barsXml.join('\n')}</Bars>
@@ -143,6 +173,10 @@ const gpif = `<?xml version="1.0" encoding="utf-8"?>
 <Rhythms>${rhythms.join('\n')}</Rhythms>
 </GPIF>
 `;
+}
+
+const gpif = buildScore(false);
+const gp6Gpif = buildScore(true);
 
 // ------------------------------------------------------------------------------------ zip writer
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -301,7 +335,71 @@ function gp5(): Uint8Array {
   return new Uint8Array(o.parts);
 }
 
+// ------------------------------------------------------------------------------------ GPX writer
+// A BCFS image has a 4-byte header, an empty sector 0, a file entry in sector 1, then the file's
+// data sectors. A BCFZ file compresses that image; this writer uses literal runs only, so the
+// result is a valid but uncompressed encoding.
+const SECTOR = 0x1000;
+
+function bcfs(name: string, data: Uint8Array): Uint8Array {
+  const sectors = Math.max(1, Math.ceil(data.length / SECTOR));
+  const image = new Uint8Array(4 + (2 + sectors) * SECTOR);
+  image.set(Buffer.from('BCFS', 'latin1'), 0);
+  image.fill(0xff, 4, 4 + SECTOR); // sector 0 is unused
+  const entry = 4 + SECTOR;
+  const view = new DataView(image.buffer);
+  view.setInt32(entry, 2, true);
+  image.set(Buffer.from(name, 'latin1'), entry + 4); // the name is zero terminated
+  view.setInt32(entry + 0x8c, data.length, true);
+  for (let s = 0; s < sectors; s += 1) {
+    view.setInt32(entry + 0x94 + s * 4, 2 + s, true);
+    image.set(data.subarray(s * SECTOR, Math.min(data.length, (s + 1) * SECTOR)), 4 + (2 + s) * SECTOR);
+  }
+  view.setInt32(entry + 0x94 + sectors * 4, 0, true);
+  return image;
+}
+
+class BitOut {
+  parts: number[] = [];
+  byte = 0;
+  bit = 0;
+  writeBit(value: number) {
+    this.byte = (this.byte << 1) | (value & 1);
+    this.bit += 1;
+    if (this.bit === 8) {
+      this.parts.push(this.byte);
+      this.byte = 0;
+      this.bit = 0;
+    }
+  }
+  writeBits(value: number, count: number) {
+    for (let i = count - 1; i >= 0; i -= 1) this.writeBit((value >> i) & 1);
+  }
+  writeBitsReversed(value: number, count: number) {
+    for (let i = 0; i < count; i += 1) this.writeBit((value >> i) & 1);
+  }
+  finish(): Uint8Array {
+    if (this.bit) this.parts.push((this.byte << (8 - this.bit)) & 0xff);
+    return new Uint8Array(this.parts);
+  }
+}
+
+function bcfz(image: Uint8Array): Uint8Array {
+  const header = Buffer.alloc(8);
+  header.write('BCFZ', 0, 'latin1');
+  header.writeInt32LE(image.length, 4);
+  const bits = new BitOut();
+  for (let i = 0; i < image.length; i += 3) {
+    const size = Math.min(3, image.length - i);
+    bits.writeBit(0);
+    bits.writeBitsReversed(size, 2);
+    for (let k = 0; k < size; k += 1) bits.writeBits(image[i + k], 8);
+  }
+  return new Uint8Array(Buffer.concat([header, Buffer.from(bits.finish())]));
+}
+
 const outDir = process.argv[2] ?? 'public';
 writeFileSync(`${outDir}/demo.gp`, zip([['VERSION', Buffer.from('7.0')], ['Content/score.gpif', Buffer.from(gpif)]]));
 writeFileSync(`${outDir}/demo.gp5`, gp5());
-console.log(`wrote ${outDir}/demo.gp and ${outDir}/demo.gp5`);
+writeFileSync(`${outDir}/demo.gpx`, bcfz(bcfs('score.gpif', Buffer.from(gp6Gpif))));
+console.log(`wrote ${outDir}/demo.gp, ${outDir}/demo.gp5 and ${outDir}/demo.gpx`);

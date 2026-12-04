@@ -19,6 +19,35 @@ const TEMPO_REFERENCE = [1, 0.5, 1, 1.5, 2, 3];
 
 const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
+// GP6 drum notes name an Element and a Variation instead of an articulation index into the kit.
+// Element names follow alphaTab's GP6 mapping; each entry is the General MIDI drum for variation
+// 0, 1 and 2 (a missing variation uses 0). Where GP6 has no separate GM drum, variations share the
+// element's main hit.
+const GP6_DRUMS: number[][] = [
+  [36, 36, 36], // kick
+  [38, 37, 37], // snare, rim shot, side stick
+  [56, 56, 56], // cowbell low
+  [56, 56, 56], // cowbell medium
+  [56, 56, 56], // cowbell high
+  [43, 43, 43], // tom very low
+  [45, 45, 45], // tom low
+  [47, 47, 47], // tom medium
+  [48, 48, 48], // tom high
+  [50, 50, 50], // tom very high
+  [42, 46, 46], // hi-hat closed, half open, open
+  [44, 44, 44], // pedal hi-hat
+  [57, 57, 57], // crash medium
+  [49, 49, 49], // crash high
+  [55, 55, 55], // splash
+  [51, 51, 53], // ride middle, edge, bell
+  [52, 52, 52], // china
+];
+
+/** GP6 names a drum kit with an Instrument ref such as d-kit; alphaTab treats those as drums. */
+function isDrumInstrument(ref: string): boolean {
+  return /^(d-kit|drum-?kit|drums?|percussion)(\d+)?$/i.test(ref);
+}
+
 /** Reads a .gp file (Guitar Pro 7 or 8) into a score. */
 export async function readGp7(bytes: Uint8Array): Promise<GpScore> {
   if (!isZip(bytes)) throw new Error('not a Guitar Pro 7/8 file (expected a zip archive)');
@@ -214,13 +243,21 @@ export function parseGpif(xml: string): GpScore {
 
   function notePitch(note: XmlElement, props: XmlElement | undefined, trackEl: XmlElement, track: GpTrack, staff: GpStaff): number | null {
     if (track.drums) {
-      // A drum note points at an articulation of the drum kit; its output MIDI number is the drum.
+      // A GP7 drum note points at an articulation of the drum kit; its output MIDI number is the
+      // drum. GP6 instead gives each note an Element and Variation, which the table maps.
       const index = int(text(note, 'InstrumentArticulation'), -1);
       const articulations = children(child(trackEl, 'InstrumentSet', ), 'Elements')
         .flatMap((els) => children(els, 'Element'))
         .flatMap((el) => children(child(el, 'Articulations'), 'Articulation'));
       const art = articulations[index];
-      if (art) return int(text(art, 'OutputMidiNumber'), -1);
+      if (art) {
+        const midi = int(text(art, 'OutputMidiNumber'), -1);
+        if (midi >= 0) return midi;
+      }
+      const element = int(text(property(props, 'Element'), 'Element'), -1);
+      const variation = int(text(property(props, 'Variation'), 'Variation'), -1);
+      const row = element >= 0 ? GP6_DRUMS[element] : undefined;
+      if (row) return row[variation >= 0 && variation < row.length ? variation : 0];
       const midi = property(props, 'Midi');
       return midi ? int(text(midi, 'Number'), -1) : null;
     }
@@ -256,8 +293,17 @@ function readTrack(el: XmlElement): GpTrack {
     const p = text(sound, 'MIDI', 'Program') || text(el, 'GeneralMidi', 'Program');
     return p === '' ? null : int(p);
   })();
-  const channel = int(text(el, 'MidiConnection', 'PrimaryChannel'), -1);
-  const drums = type === 'drumKit' || channel === 9;
+  // GP7 keeps the channel in MidiConnection; GP6 keeps it in GeneralMidi. Both may mark percussion.
+  const channel = int(
+    text(el, 'MidiConnection', 'PrimaryChannel') || text(el, 'GeneralMidi', 'PrimaryChannel'),
+    -1,
+  );
+  const generalMidi = child(el, 'GeneralMidi');
+  const instrumentRef = child(el, 'Instrument')?.attrs.ref ?? '';
+  const drums = type === 'drumKit'
+    || channel === 9
+    || generalMidi?.attrs.table === 'Percussion'
+    || isDrumInstrument(instrumentRef);
   // GP7 keeps tuning and capo on each staff; GP6-style files keep them on the track.
   const staffEls = children(child(el, 'Staves'), 'Staff');
   const propsList = staffEls.length ? staffEls.map((s) => child(s, 'Properties')) : [child(el, 'Properties')];

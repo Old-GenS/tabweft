@@ -7,9 +7,10 @@ import { drumName, patchFor } from '../src/convert/instruments.ts';
 import { playOrder } from '../src/convert/repeats.ts';
 import type { GpMasterBar } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
-import { detectFormat, gp5Version, readGp5, readGuitarPro } from '../src/index.ts';
+import { detectFormat, gp5Version, readGp5, readGuitarPro, readGpxFiles } from '../src/index.ts';
 
 const demo = new Uint8Array(readFileSync(new URL('../public/demo.gp', import.meta.url)));
+const demoGpx = new Uint8Array(readFileSync(new URL('../public/demo.gpx', import.meta.url)));
 
 describe('xml', () => {
   it('reads elements, attributes, CDATA, entities and self-closing tags', () => {
@@ -161,5 +162,91 @@ describe('Guitar Pro 3-5', () => {
 
   it('throws a readable error on a cut-off file', () => {
     expect(() => readGp5(demo5.subarray(0, 600))).toThrow(/ends early/);
+  });
+});
+
+describe('Guitar Pro 6', () => {
+  // A minimal BCFS image: sector 1 holds one file entry for a four-byte file ("x") whose bytes
+  // are the entry's own first four bytes, sector 1 itself.
+  const image = (): Uint8Array => {
+    const bytes = new Uint8Array(4 + 2 * 0x1000);
+    bytes.set(new TextEncoder().encode('BCFS'));
+    const entry = 4 + 0x1000;
+    const view = new DataView(bytes.buffer);
+    view.setInt32(entry, 2, true);
+    bytes.set(new TextEncoder().encode('x'), entry + 4);
+    view.setInt32(entry + 0x8c, 4, true);
+    view.setInt32(entry + 0x94, 1, true);
+    view.setInt32(entry + 0x98, 0, true);
+    return bytes;
+  };
+
+  // Writes the image as literal runs up to `split`, then one back-reference of the remaining
+  // zeros. Offset 1 with a size longer than the offset exercises an overlapping copy.
+  const bcfz = (source: Uint8Array, split: number): Uint8Array => {
+    const parts: number[] = [];
+    let byte = 0;
+    let bit = 0;
+    const writeBit = (value: number) => {
+      byte = (byte << 1) | (value & 1);
+      bit += 1;
+      if (bit === 8) {
+        parts.push(byte);
+        byte = 0;
+        bit = 0;
+      }
+    };
+    const writeBits = (value: number, count: number) => {
+      for (let i = count - 1; i >= 0; i -= 1) writeBit((value >> i) & 1);
+    };
+    const writeReversed = (value: number, count: number) => {
+      for (let i = 0; i < count; i += 1) writeBit((value >> i) & 1);
+    };
+    for (let i = 0; i < split;) {
+      const size = Math.min(3, split - i);
+      writeBit(0);
+      writeReversed(size, 2);
+      for (let k = 0; k < size; k += 1) writeBits(source[i + k], 8);
+      i += size;
+    }
+    const size = source.length - split;
+    writeBit(1);
+    writeBits(12, 4);
+    writeReversed(1, 12);
+    writeReversed(size, 12);
+    if (bit) parts.push((byte << (8 - bit)) & 0xff);
+    const header = new Uint8Array(8);
+    header.set(new TextEncoder().encode('BCFZ'));
+    new DataView(header.buffer).setInt32(4, source.length, true);
+    return new Uint8Array([...header, ...parts]);
+  };
+
+  it('is detected as a Guitar Pro 6 file', () => {
+    expect(detectFormat(demoGpx)).toBe('gp6');
+  });
+
+  it('reads score.gpif from the container', () => {
+    const files = readGpxFiles(demoGpx);
+    expect(files.has('score.gpif')).toBe(true);
+    expect(new TextDecoder().decode(files.get('score.gpif')).startsWith('<?xml')).toBe(true);
+  });
+
+  it('reads demo.gpx to the same song as demo.gp', async () => {
+    const options = { fileName: 'demo' };
+    const fromGp6 = convert(await readGuitarPro(demoGpx), options);
+    const fromGp7 = convert(await readGuitarPro(demo), options);
+    expect(fromGp6.text).toBe(fromGp7.text);
+    expect(fromGp6.warnings).toEqual([]);
+  });
+
+  it('decompresses a back-reference in a hand-built BCFZ stream', () => {
+    const source = image();
+    const files = readGpxFiles(bcfz(source, 0x10a0));
+    expect(files.get('x')).toEqual(new Uint8Array([2, 0, 0, 0]));
+  });
+
+  it('throws a readable error on a cut-off file', () => {
+    const cut = demoGpx.subarray(0, Math.floor(demoGpx.length / 2));
+    expect(() => readGpxFiles(cut)).toThrow(/Guitar Pro 6/);
   });
 });
