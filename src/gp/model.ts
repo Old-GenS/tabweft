@@ -1,5 +1,6 @@
 // The imported score: what Tabweft keeps from a Guitar Pro file. It is format-neutral, so a later
-// GP5 or GP6 reader can fill the same model, and it holds only what the converter plays.
+// GP5 or GP6 reader can fill the same model, and it holds only what the converter plays and the
+// tab view draws.
 
 export interface GpScore {
   title: string;
@@ -73,6 +74,16 @@ export interface GpBeat {
 export interface GpNote {
   /** Sounding MIDI pitch (for drums, the General MIDI percussion number). */
   midi: number;
+  /**
+   * The string, 0 the lowest, an index into the staff's tuning; null for drums and notes without a
+   * string.
+   */
+  string: number | null;
+  /**
+   * The fret as written, counted from the capo (pitch = tuning[string] + capo + fret); null when
+   * string is null.
+   */
+  fret: number | null;
   tieOrigin: boolean;
   tieDestination: boolean;
   /** Bend in semitones: from, optional middle, to. */

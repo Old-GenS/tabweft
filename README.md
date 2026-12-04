@@ -13,6 +13,9 @@ Live: https://old-gens.github.io/tabweft/
   `.gp5`, `.gpx`) by file picker or drag and drop, plus a built-in example.
 - Plays every track, with a track list to mute parts, a style picker (Toneweft's nine styles), a
   speed control from 25% to 150%, a seek bar showing the bar and section, and a bar loop.
+- Draws the chosen fretted track as tablature: string lines and fret numbers, bar numbers, sections,
+  time signatures, repeats and endings, with a cursor that follows playback and scrolls to keep it
+  in view. Click a bar to seek there.
 - Shows the converted Toneweft song text and saves it as a `.song` file.
 
 ### What carries over
@@ -24,7 +27,7 @@ tempo and time-signature changes, multiple staves and voices (each its own track
 General MIDI number. Grace notes, vibrato, harmonics, let-ring, tremolo picking and lyrics are not
 played; the page lists what was left out for each file.
 
-The sound is Toneweft's synthesized instruments, not sampled guitars, and there is no tab view yet.
+The sound is Toneweft's synthesized instruments, not sampled guitars.
 
 ## How it works
 
@@ -40,6 +43,8 @@ The sound is Toneweft's synthesized instruments, not sampled guitars, and there 
   Pro 3-5: a byte reader and the binary reader ([docs/gp5.md](docs/gp5.md)).
 - `src/convert/` turns the model into Toneweft song text: repeats unrolled, positions snapped to a
   20-tick grid and spelled as Toneweft durations, a bank instrument and role picked per track.
+- `src/ui/tabLayout.ts` turns a staff's bars into rows of tablature in pure code (no DOM), and
+  `src/ui/tab.ts` draws those rows as SVG and moves the playback cursor.
 - `src/main.ts` is the page. Muting a track or changing the speed converts the file again and
   reloads the song at the same place.
 

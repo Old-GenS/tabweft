@@ -44,6 +44,11 @@ try {
   const tracks = await ev(`document.querySelectorAll('#tracks li').length`);
   check(tracks > 0, `track list shows ${tracks} tracks`);
   check(await ev(`!document.getElementById('player').hidden`), 'player is shown');
+  const tab = await ev(`(() => {
+    const empty = document.getElementById('tab-empty');
+    return { rows: document.querySelectorAll('#tab-view svg').length, empty: !empty.hidden };
+  })()`);
+  check(tab.rows > 0 || tab.empty, `tab view shows ${tab.rows} row(s)`);
 
   await ev(`document.getElementById('play').click()`);
   await sleep(2500);
@@ -51,6 +56,39 @@ try {
   check(state.playing, 'plays after Play');
   check(state.position > 1, `position moves (${state.position.toFixed(2)} s)`);
   check(state.level > 0.001, `makes sound (level ${state.level.toFixed(4)})`);
+  const cursorA = await ev(`document.querySelector('.tab-cursor-line')?.getAttribute('x1') ?? ''`);
+  await sleep(500);
+  const cursorB = await ev(`document.querySelector('.tab-cursor-line')?.getAttribute('x1') ?? ''`);
+  check(cursorA !== '' && cursorB !== '' && cursorA !== cursorB, `tab cursor moves (${cursorA} -> ${cursorB})`);
+
+  const seeked = await ev(`(() => {
+    const conv = window.tabweft.conversion;
+    const song = window.tabweft.song;
+    const engine = window.tabweft.engine;
+    const position = engine.position;
+    let current = 0;
+    for (let i = 0; i < song.bars.length; i += 1) {
+      if (window.tabweft.tickToSeconds(song, song.bars[i].startTick) <= position) current = i;
+    }
+    const written = 3;
+    let found = -1;
+    for (let i = current + 1; i < conv.barSource.length; i += 1) {
+      if (conv.barSource[i] === written + 1) { found = i; break; }
+    }
+    if (found < 0) {
+      for (let i = 0; i < conv.barSource.length; i += 1) {
+        if (conv.barSource[i] === written + 1) { found = i; break; }
+      }
+    }
+    const expected = found < 0 ? null : window.tabweft.tickToSeconds(song, song.bars[found].startTick);
+    const el = document.querySelector('[data-bar="' + written + '"]');
+    if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    return { clicked: !!el, expected, actual: engine.position };
+  })()`);
+  check(
+    seeked.clicked && seeked.expected !== null && Math.abs(seeked.actual - seeked.expected) < 0.1,
+    `clicking a tab bar seeks (${seeked.actual.toFixed(2)} s, expected ${seeked.expected?.toFixed(2)})`,
+  );
   if (shots) await page.screenshot(`${shots}/desktop.png`);
 
   await ev(`(() => { const s = document.getElementById('speed'); s.value = '50'; s.dispatchEvent(new Event('change')); })()`);

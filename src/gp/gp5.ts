@@ -311,8 +311,9 @@ export function readGp5(bytes: Uint8Array): GpScore {
       r.u8(); // flags: swap accidentals
     }
     const note: GpNote = {
-      midi: 0, tieOrigin: false, tieDestination: type === 2, bend: null, slide: 0, hammer: false,
-      dead: type === 3, palmMute: false, ghost: (flags & 0x04) !== 0, accent: (flags & 0x42) !== 0,
+      midi: 0, string: null, fret: null, tieOrigin: false, tieDestination: type === 2, bend: null,
+      slide: 0, hammer: false, dead: type === 3, palmMute: false,
+      ghost: (flags & 0x04) !== 0, accent: (flags & 0x42) !== 0,
     };
     let grace: { note: GpNote; dynamic: string } | null = null;
     if (flags & 0x08) grace = readNoteEffects(state, note);
@@ -330,11 +331,24 @@ export function readGp5(bytes: Uint8Array): GpScore {
       fret = 0;
     }
     note.midi = pitchOf(state, s, fret);
+    // The model indexes strings from the lowest; GP3-5 stores them from the highest. A drum note
+    // has no string, and its stored fret is the General MIDI drum number.
+    if (!state.track.drums && known) {
+      note.string = state.strings - 1 - s;
+      note.fret = fret;
+    }
     if (known) {
       state.last[v][s] = note;
       state.lastFret[v][s] = fret;
     }
-    if (grace) grace.note.midi = pitchOf(state, s, grace.note.midi);
+    if (grace) {
+      const graceFret = grace.note.midi;
+      grace.note.midi = pitchOf(state, s, graceFret);
+      if (!state.track.drums && known) {
+        grace.note.string = state.strings - 1 - s;
+        grace.note.fret = graceFret;
+      }
+    }
     return { note, dynamic, grace };
   }
 
@@ -359,7 +373,8 @@ export function readGp5(bytes: Uint8Array): GpScore {
       grace = {
         dynamic,
         note: {
-          midi: state.track.drums ? fret : Math.max(0, fret), tieOrigin: false, tieDestination: false,
+          midi: state.track.drums ? fret : Math.max(0, fret), string: null, fret: null,
+          tieOrigin: false, tieDestination: false,
           bend: null, slide: transition === 1 ? 2 : 0, hammer: transition === 3,
           dead: (graceFlags & 0x01) !== 0 || (fret < 0 && !state.track.drums),
           palmMute: false, ghost: false, accent: false,

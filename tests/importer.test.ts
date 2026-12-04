@@ -5,7 +5,7 @@ import { convert } from '../src/convert/toSong.ts';
 import { DURATIONS, spell } from '../src/convert/durations.ts';
 import { drumName, patchFor } from '../src/convert/instruments.ts';
 import { playOrder } from '../src/convert/repeats.ts';
-import type { GpMasterBar } from '../src/gp/model.ts';
+import type { GpMasterBar, GpScore } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
 import { detectFormat, gp5Version, readGp5, readGuitarPro, readGpxFiles } from '../src/index.ts';
 
@@ -248,5 +248,44 @@ describe('Guitar Pro 6', () => {
   it('throws a readable error on a cut-off file', () => {
     const cut = demoGpx.subarray(0, Math.floor(demoGpx.length / 2));
     expect(() => readGpxFiles(cut)).toThrow(/Guitar Pro 6/);
+  });
+});
+
+describe('tab strings and frets', () => {
+  const read = async (name: string) =>
+    readGuitarPro(new Uint8Array(readFileSync(new URL(`../public/${name}`, import.meta.url))));
+  const stringFrets = (score: GpScore, track: number) =>
+    score.tracks[track].staves
+      .flatMap((staff) => staff.bars)
+      .flatMap((bar) => bar.voices)
+      .flatMap((voice) => voice)
+      .flatMap((beat) => beat.notes)
+      .map((note) => [note.string, note.fret]);
+
+  it('fills strings and frets in demo.gp, and leaves drums without either', async () => {
+    const score = await read('demo.gp');
+    expect(score.tracks[0].staves[0].bars[0].voices[0][0].notes[0])
+      .toMatchObject({ string: 0, fret: 0 });
+    expect(score.tracks[1].staves[0].bars[0].voices[0][0].notes[0])
+      .toMatchObject({ string: 0, fret: 0 });
+    const drums = stringFrets(score, 2);
+    expect(drums.length).toBeGreaterThan(0);
+    for (const pair of drums) expect(pair).toEqual([null, null]);
+  });
+
+  it('reads the same [string, fret] lists from all three formats', async () => {
+    const scores = await Promise.all(['demo.gp', 'demo.gp5', 'demo.gpx'].map(read));
+    for (const track of [0, 1]) {
+      const lists = scores.map((score) => stringFrets(score, track));
+      expect(lists[1]).toEqual(lists[0]);
+      expect(lists[2]).toEqual(lists[0]);
+    }
+  });
+
+  it("takes a tied note's fret from the note it continues in demo.gp5", async () => {
+    const score = await read('demo.gp5');
+    const bar = score.tracks[0].staves[0].bars[3].voices[0];
+    expect(bar[0].notes[0]).toMatchObject({ tieOrigin: true, string: 2, fret: 0 });
+    expect(bar[1].notes[0]).toMatchObject({ tieDestination: true, string: 2, fret: 0 });
   });
 });

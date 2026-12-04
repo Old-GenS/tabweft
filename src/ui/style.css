@@ -78,6 +78,26 @@ button.play { background: var(--accent); color: var(--accent-text); border-color
 .loop input[type='number'] { width: 4.5em; padding: 4px 6px; }
 .check { display: flex; gap: 4px; align-items: center; font-size: 0.9rem; }
 
+.tab-panel { margin-top: 24px; }
+.tab-head { display: flex; align-items: center; margin-bottom: 8px; }
+.tab-head label { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+.tab-head select { max-width: 100%; }
+.tab-view {
+  max-height: 360px; overflow-y: auto; overflow-x: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.tab-view svg { display: block; width: 100%; height: auto; }
+.tab-empty { margin: 8px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+.tab-string, .tab-barline { stroke: var(--line); stroke-width: 1; }
+.tab-repeat-dot { fill: var(--muted); }
+.tab-fret-bg { fill: var(--surface); }
+.tab-fret { fill: var(--text); }
+.tab-label, .tab-string-name { fill: var(--muted); }
+.tab-cursor-line { stroke: var(--accent); stroke-width: 2; }
+.tab-cursor-bar { fill: var(--accent); opacity: 0.08; }
+.tab-hit { cursor: pointer; }
+
 h3 { margin: 24px 0 8px; font-size: 1rem; }
 .tracks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .tracks li { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }

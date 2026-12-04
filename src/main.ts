@@ -3,6 +3,8 @@
 
 import { barAt, buildTimeline, Engine, parseSong, secondsToTick, STYLE_DEFS, STYLES, tickToSeconds, type Song, type StyleId } from 'toneweft';
 import { convert, readGuitarPro, type Conversion, type GpScore } from './index.ts';
+import { cursorAt, layoutTab, tabStaves, type TabLayout, type TabStaff } from './ui/tabLayout.ts';
+import { renderTab, TabCursor } from './ui/tab.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const drop = $<HTMLLabelElement>('drop');
@@ -16,6 +18,9 @@ const speedInput = $<HTMLInputElement>('speed');
 const loopFrom = $<HTMLInputElement>('loop-from');
 const loopTo = $<HTMLInputElement>('loop-to');
 const loopOn = $<HTMLInputElement>('loop-on');
+const tabTrackSelect = $<HTMLSelectElement>('tab-track');
+const tabView = $<HTMLDivElement>('tab-view');
+const tabEmpty = $<HTMLParagraphElement>('tab-empty');
 
 let score: GpScore | null = null;
 let fileName = '';
@@ -29,6 +34,15 @@ let speed = 1;
 let pendingPosition = 0;
 let dragging = false;
 const muted = new Set<string>();
+let tabChoices: TabStaff[] = [];
+let tabTrack = 0;
+let tabStaff = 0;
+let tabLayout: TabLayout | null = null;
+let tabCursor: TabCursor | null = null;
+let tabRenderFrame = 0;
+let tabCursorRow = -1;
+let tabUserScrollAt = 0;
+let tabSuppressScroll = false;
 
 for (const id of STYLES) styleSelect.add(new Option(STYLE_DEFS[id].name, id, id === style, id === style));
 
@@ -117,10 +131,79 @@ async function openFile(file: File | { name: string; bytes: Uint8Array }): Promi
     $('artist').textContent = song.meta.composer === 'Unknown' ? '' : song.meta.composer;
     renderTracks();
     player.hidden = false;
+    setupTab();
     updatePlayButton();
   } catch (e) {
     showError((e as Error).message);
   }
+}
+
+function scheduleTabRender(): void {
+  if (tabRenderFrame) return;
+  tabRenderFrame = requestAnimationFrame(() => {
+    tabRenderFrame = 0;
+    renderTabView();
+  });
+}
+
+function renderTabView(): void {
+  if (!score || tabChoices.length === 0 || tabView.hidden) return;
+  const width = tabView.clientWidth;
+  if (width <= 0) return;
+  tabLayout = layoutTab(score, tabTrack, tabStaff, width);
+  renderTab(tabView, tabLayout);
+  tabCursor = new TabCursor(tabView);
+  tabCursorRow = -1;
+}
+
+/** Fills the track picker on open; an empty score needs no tab view. */
+function setupTab(): void {
+  tabChoices = score ? tabStaves(score) : [];
+  tabTrackSelect.replaceChildren(...tabChoices.map((choice, i) => new Option(choice.label, String(i))));
+  tabTrackSelect.disabled = tabChoices.length === 0;
+  tabEmpty.hidden = tabChoices.length > 0;
+  tabView.hidden = tabChoices.length === 0;
+  tabLayout = null;
+  tabCursor = null;
+  tabCursorRow = -1;
+  if (tabChoices.length === 0) {
+    tabView.replaceChildren();
+    return;
+  }
+  tabTrackSelect.value = '0';
+  tabTrack = tabChoices[0].track;
+  tabStaff = tabChoices[0].staff;
+  scheduleTabRender();
+}
+
+function scrollTabRow(rowIndex: number): void {
+  const row = tabLayout?.rows[rowIndex];
+  if (!row) return;
+  const viewHeight = tabView.clientHeight;
+  const top = row.y;
+  const bottom = row.y + row.height;
+  if (top >= tabView.scrollTop && bottom <= tabView.scrollTop + viewHeight) return;
+  let target = top - viewHeight / 3;
+  if (bottom > target + viewHeight) target = bottom - viewHeight;
+  target = Math.max(0, target);
+  if (Math.abs(tabView.scrollTop - target) < 1) return;
+  tabSuppressScroll = true;
+  tabView.scrollTop = target;
+}
+
+function updateTabCursor(): void {
+  if (!song || !conversion || !tabLayout || !tabCursor) return;
+  const tick = Math.min(song.totalTicks, Math.max(0, secondsToTick(song, position())));
+  const bar = barAt(song, tick);
+  const written = conversion.barSource[bar.number - 1];
+  if (written === undefined) return;
+  const master = written - 1;
+  const fraction = bar.ticks > 0 ? Math.min(1, Math.max(0, (tick - bar.startTick) / bar.ticks)) : 0;
+  tabCursor.move(tabLayout, master, fraction);
+  const at = cursorAt(tabLayout, master, fraction);
+  if (!at || at.row === tabCursorRow) return;
+  tabCursorRow = at.row;
+  if (performance.now() - tabUserScrollAt > 3000) scrollTabRow(at.row);
 }
 
 function ensureEngine(): Engine {
@@ -211,6 +294,58 @@ for (const el of [loopFrom, loopTo, loopOn]) el.addEventListener('change', () =>
   applyLoop();
 });
 
+tabTrackSelect.addEventListener('change', () => {
+  const choice = tabChoices[Number(tabTrackSelect.value)];
+  if (!choice) return;
+  tabTrack = choice.track;
+  tabStaff = choice.staff;
+  tabCursorRow = -1;
+  scheduleTabRender();
+});
+
+tabView.addEventListener('scroll', () => {
+  if (tabSuppressScroll) {
+    tabSuppressScroll = false;
+    return;
+  }
+  tabUserScrollAt = performance.now();
+});
+
+tabView.addEventListener('click', (event) => {
+  const target = (event.target as Element | null)?.closest('[data-bar]');
+  if (!target || !song || !conversion) return;
+  const written = Number(target.getAttribute('data-bar'));
+  if (!Number.isFinite(written)) return;
+  const tick = Math.min(song.totalTicks - 1, Math.max(0, secondsToTick(song, position())));
+  const current = barAt(song, tick).number;
+  let found = -1;
+  for (let i = current; i < conversion.barSource.length; i += 1) {
+    if (conversion.barSource[i] === written + 1) {
+      found = i;
+      break;
+    }
+  }
+  if (found < 0) {
+    for (let i = 0; i < conversion.barSource.length; i += 1) {
+      if (conversion.barSource[i] === written + 1) {
+        found = i;
+        break;
+      }
+    }
+  }
+  if (found < 0) return;
+  const seconds = tickToSeconds(song, song.bars[found].startTick);
+  if (engine) engine.seek(seconds);
+  else pendingPosition = seconds;
+});
+
+const tabResize = new ResizeObserver(() => {
+  const width = tabView.clientWidth;
+  if (tabLayout && Math.abs(tabLayout.width - width) < 0.5) return;
+  scheduleTabRender();
+});
+tabResize.observe(tabView);
+
 $('download').addEventListener('click', () => {
   if (!score) return;
   const text = convert(score, { style, speed, muted, fileName }).text;
@@ -260,6 +395,7 @@ function tick(): void {
     for (const [start, name] of conversion.sections) if (start <= bar) section = name;
     $('section').textContent = section;
     $('time').textContent = `${formatTime(now)} / ${formatTime(duration)}`;
+    updateTabCursor();
     if (engine && !engine.playing && playButton.textContent === 'Pause') updatePlayButton();
   }
   requestAnimationFrame(tick);
@@ -267,4 +403,12 @@ function tick(): void {
 requestAnimationFrame(tick);
 
 // Exposed for the browser check and for debugging in the console.
-Object.assign(window, { tabweft: { get engine() { return engine; }, get song() { return song; }, get conversion() { return conversion; }, tickToSeconds } });
+Object.assign(window, {
+  tabweft: {
+    get engine() { return engine; },
+    get song() { return song; },
+    get conversion() { return conversion; },
+    get tabLayout() { return tabLayout; },
+    tickToSeconds,
+  },
+});

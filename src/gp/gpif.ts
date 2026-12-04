@@ -208,6 +208,19 @@ export function parseGpif(xml: string): GpScore {
     const props = child(note, 'Properties');
     const midi = notePitch(note, props, trackEl, track, staff);
     if (midi === null) return null;
+    // Keep the written string and fret for the tab view. Drums and notes without a string in the
+    // staff's tuning have none.
+    const stringProp = property(props, 'String');
+    const fretProp = property(props, 'Fret');
+    let string: number | null = null;
+    let fret: number | null = null;
+    if (!track.drums && staff.tuning && stringProp && fretProp) {
+      const index = int(text(stringProp, 'String'), -1);
+      if (index >= 0 && index < staff.tuning.length) {
+        string = index;
+        fret = int(text(fretProp, 'Fret'));
+      }
+    }
     const tie = child(note, 'Tie');
     const enabled = (name: string) => child(property(props, name), 'Enable') !== undefined;
     const value = (name: string) => {
@@ -228,6 +241,8 @@ export function parseGpif(xml: string): GpScore {
     const accent = int(text(note, 'Accent'));
     return {
       midi,
+      string,
+      fret,
       tieOrigin: tie?.attrs.origin?.toLowerCase() === 'true',
       tieDestination: tie?.attrs.destination?.toLowerCase() === 'true',
       bend,
