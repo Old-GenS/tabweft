@@ -1,7 +1,8 @@
-// Chooses a Toneweft bank instrument for a Guitar Pro track, and maps General MIDI drum numbers to
-// Toneweft's drum names. The choice uses the track's General MIDI program first and Guitar Pro's
-// instrument type second.
+// Chooses a Toneweft bank instrument for a Guitar Pro track, maps General MIDI drum numbers to
+// Toneweft's drum names, and lists the sounds a track can be switched to. The choice uses the
+// track's General MIDI program first and Guitar Pro's instrument type second.
 
+import { INSTRUMENTS } from 'toneweft';
 import type { GpTrack } from '../gp/model.ts';
 
 /** The bank instrument id for a track (used as `inst=bank:<id>`). */
@@ -55,6 +56,62 @@ export function patchFor(track: GpTrack): string {
 export function isBassTrack(track: GpTrack): boolean {
   const p = track.program;
   return (p !== null && p >= 32 && p <= 39) || track.type.toLowerCase().includes('bass');
+}
+
+/** True when the track is a guitar by General MIDI program or by Guitar Pro's instrument type. */
+function isGuitarTrack(track: GpTrack): boolean {
+  const p = track.program;
+  if (p !== null && p >= 24 && p <= 31) return true;
+  const type = track.type.toLowerCase();
+  return ['guitar', 'banjo', 'ukulele', 'mandolin'].some((word) => type.includes(word));
+}
+
+/** The bank instruments a guitar track can be switched to, in menu order. */
+export const GUITAR_SOUNDS: string[] = [
+  'clean-electric',
+  'clean-guitar',
+  'crunch-guitar',
+  'guitar-wall',
+  'fuzz-lead',
+  'shimmer-guitar',
+  'acoustic-guitar',
+  'plugged-acoustic',
+  'nylon-guitar',
+  'guitar',
+].filter((id) => id in INSTRUMENTS);
+
+/** The bank instruments a bass track can be switched to, in menu order. */
+export const BASS_SOUNDS: string[] = [
+  'pick-bass',
+  'round-bass',
+  'warm-bass',
+  'string-bass',
+  'synth-bass',
+  'dx-bass',
+  'sub-bass',
+  'triangle-bass',
+].filter((id) => id in INSTRUMENTS);
+
+/**
+ * The bank instruments a track's Sound menu offers: none for drums, the bass sounds for a bass,
+ * the guitar sounds for a guitar, and none for anything else, which keeps its automatic sound.
+ */
+export function soundChoicesFor(track: GpTrack): string[] {
+  if (track.drums) return [];
+  if (isBassTrack(track)) return BASS_SOUNDS;
+  if (GUITAR_SOUNDS.includes(patchFor(track)) || isGuitarTrack(track)) return GUITAR_SOUNDS;
+  return [];
+}
+
+/** The display name of a bank instrument: its own name, or a title-cased id as a fallback. */
+export function soundName(id: string): string {
+  const patch = INSTRUMENTS[id];
+  if (patch?.name) return patch.name;
+  return id
+    .split('-')
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 // General MIDI percussion numbers to Toneweft drum names (k rim s cl tl h tm oh cr th rd). Hand

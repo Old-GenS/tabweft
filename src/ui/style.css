@@ -78,12 +78,17 @@ button.play { background: var(--accent); color: var(--accent-text); border-color
 .loop input[type='number'] { width: 4.5em; padding: 4px 6px; }
 .check { display: flex; gap: 4px; align-items: center; font-size: 0.9rem; }
 
-.tab-panel { margin-top: 24px; }
+.tab-panel {
+  width: min(1400px, calc(100vw - 32px));
+  margin-top: 24px;
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
 .tab-head { display: flex; align-items: center; margin-bottom: 8px; }
 .tab-head label { display: flex; gap: 8px; align-items: center; font-size: 0.85rem; color: var(--muted); }
 .tab-head select { max-width: 100%; }
 .tab-view {
-  max-height: 360px; overflow-y: auto; overflow-x: hidden;
+  max-height: max(360px, 62vh); overflow-y: auto; overflow-x: hidden;
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
 }
 .tab-view svg { display: block; width: 100%; height: auto; }
@@ -100,10 +105,12 @@ button.play { background: var(--accent); color: var(--accent-text); border-color
 
 h3 { margin: 24px 0 8px; font-size: 1rem; }
 .tracks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.tracks li { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.tracks li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
 .tracks li:first-child { border-top: 0; }
-.tracks label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+.tracks label { display: flex; gap: 8px; align-items: center; flex: 1 1 12em; min-width: 0; }
 .tracks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tracks select.sound { flex: 0 1 11em; min-width: 0; padding: 4px 8px; }
+.tracks input[type='range'] { flex: 0 1 8em; width: 8em; min-width: 5em; accent-color: var(--accent); }
 .tracks .meta { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
 
 .warnings { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 6px; }

@@ -26,6 +26,8 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
 - Toneweft is pinned to a commit in `package.json`. Don't change Toneweft from this repo; an engine
   feature Tabweft needs (a guitar technique, a sound) goes into Toneweft as a general feature and
   is picked up by moving the pin.
+- After moving the Toneweft pin, run `npm run measure:levels` and commit the regenerated
+  `src/convert/levels.ts` with the pin change, so the default track volumes match the new bank.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.
 - Every reader (GP7/8, GP6, GP3-5) fills the same model; the converter should not need to

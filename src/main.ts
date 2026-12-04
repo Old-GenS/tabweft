@@ -1,8 +1,10 @@
-// The player page: open a Guitar Pro file, convert it to a Toneweft song and play it. Muting a
-// track or changing the speed converts the file again and reloads the song where it was.
+// The player page: open a Guitar Pro file, convert it to a Toneweft song and play it. Changing the
+// speed, a track's sound or the file converts and reloads the song where it was; volume and mute
+// changes are applied to the running engine without reloading.
 
-import { barAt, buildTimeline, Engine, parseSong, secondsToTick, STYLE_DEFS, STYLES, tickToSeconds, type Song, type StyleId } from 'toneweft';
+import { barAt, buildTimeline, Engine, parseSong, secondsToTick, tickToSeconds, type Song } from 'toneweft';
 import { convert, readGuitarPro, type Conversion, type GpScore } from './index.ts';
+import { soundName } from './convert/instruments.ts';
 import { cursorAt, layoutTab, tabStaves, type TabLayout, type TabStaff } from './ui/tabLayout.ts';
 import { renderTab, TabCursor } from './ui/tab.ts';
 
@@ -13,7 +15,8 @@ const errorBox = $<HTMLParagraphElement>('error');
 const player = $<HTMLElement>('player');
 const playButton = $<HTMLButtonElement>('play');
 const seek = $<HTMLInputElement>('seek');
-const styleSelect = $<HTMLSelectElement>('style');
+const masterInput = $<HTMLInputElement>('master');
+const masterOut = $<HTMLOutputElement>('master-out');
 const speedInput = $<HTMLInputElement>('speed');
 const loopFrom = $<HTMLInputElement>('loop-from');
 const loopTo = $<HTMLInputElement>('loop-to');
@@ -29,10 +32,14 @@ let song: Song | null = null;
 let duration = 0;
 let ctx: AudioContext | null = null;
 let engine: Engine | null = null;
-let style: StyleId = 'studio';
 let speed = 1;
 let pendingPosition = 0;
 let dragging = false;
+let masterVolume = 70;
+/** Track id -> the bank instrument chosen in its Sound menu. */
+const patches = new Map<string, string>();
+/** Track id -> its volume slider, 0 to 100. */
+const trackVolumes = new Map<string, number>();
 const muted = new Set<string>();
 let tabChoices: TabStaff[] = [];
 let tabTrack = 0;
@@ -44,7 +51,69 @@ let tabCursorRow = -1;
 let tabUserScrollAt = 0;
 let tabSuppressScroll = false;
 
-for (const id of STYLES) styleSelect.add(new Option(STYLE_DEFS[id].name, id, id === style, id === style));
+const clamp = (value: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, value));
+
+function storageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage can be off or full; the page still works, it just forgets settings.
+  }
+}
+
+const MASTER_KEY = 'tabweft:master';
+const trackKey = (id: string) => `tabweft:track:${fileName}:${id}`;
+
+function restoreMaster(): void {
+  const raw = storageGet(MASTER_KEY);
+  const stored = raw === null ? Number.NaN : Number(raw);
+  masterVolume = Number.isFinite(stored) ? clamp(Math.round(stored), 0, 100) : 70;
+  masterInput.value = String(masterVolume);
+  masterOut.textContent = `${masterVolume}%`;
+}
+
+function trackVolume(id: string): number {
+  return trackVolumes.get(id) ?? 100;
+}
+
+function saveTrack(id: string): void {
+  storageSet(trackKey(id), JSON.stringify({
+    volume: trackVolume(id),
+    muted: muted.has(id),
+    sound: patches.get(id) ?? null,
+  }));
+}
+
+function restoreTrack(id: string, sounds: string[]): void {
+  const raw = storageGet(trackKey(id));
+  if (raw === null) return;
+  try {
+    const stored = JSON.parse(raw) as { volume?: unknown; muted?: unknown; sound?: unknown };
+    if (typeof stored.volume === 'number' && Number.isFinite(stored.volume)) {
+      trackVolumes.set(id, clamp(Math.round(stored.volume), 0, 100));
+    }
+    if (stored.muted === true) muted.add(id);
+    if (typeof stored.sound === 'string' && sounds.includes(stored.sound)) {
+      patches.set(id, stored.sound);
+    }
+  } catch {
+    // A bad stored value is ignored; the track keeps its defaults.
+  }
+}
+
+function volumeMap(): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const id of trackVolumes.keys()) map.set(id, trackVolume(id) / 100);
+  return map;
+}
 
 function showError(message: string): void {
   errorBox.textContent = message;
@@ -63,7 +132,7 @@ function position(): number {
 /** Converts the score with the current settings and loads it, keeping the playing position. */
 function rebuild(keepFrom: { seconds: number; speed: number } | null): void {
   if (!score) return;
-  conversion = convert(score, { style, speed, muted, fileName });
+  conversion = convert(score, { speed, muted, fileName, patches, volumes: volumeMap() });
   const parsed = parseSong(conversion.text);
   if (!parsed.ok) {
     showError(`The converted song did not parse: ${parsed.errors.slice(0, 3).join('; ')}`);
@@ -76,9 +145,9 @@ function rebuild(keepFrom: { seconds: number; speed: number } | null): void {
   if (engine) {
     const wasPlaying = engine.playing;
     engine.load(song);
-    engine.setStyle(style);
     applyLoop();
     engine.seek(seconds);
+    applyVolume();
     if (wasPlaying) engine.play();
   } else {
     pendingPosition = seconds;
@@ -92,22 +161,71 @@ function rebuild(keepFrom: { seconds: number; speed: number } | null): void {
   if (Number(loopFrom.value) > bars || !keepFrom) loopFrom.value = '1';
 }
 
+/** Applies the master volume and every track's live volume and mute to the running engine. */
+function applyVolume(): void {
+  if (!engine) return;
+  engine.setVolume(masterVolume / 100);
+  if (!conversion) return;
+  for (const t of conversion.tracks) {
+    engine.setLayerVolume(t.id, muted.has(t.id) ? 0 : trackVolume(t.id) / 100);
+  }
+}
+
 function renderTracks(): void {
   if (!conversion) return;
   const list = $('tracks');
   list.replaceChildren(...conversion.tracks.map((t) => {
     const li = document.createElement('li');
     const label = document.createElement('label');
-    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !muted.has(t.id) });
+    const box = Object.assign(document.createElement('input'), {
+      type: 'checkbox',
+      checked: !muted.has(t.id),
+    });
+    box.setAttribute('aria-label', `${t.name} mute`);
     box.addEventListener('change', () => {
       if (box.checked) muted.delete(t.id);
       else muted.add(t.id);
-      rebuild({ seconds: position(), speed });
+      saveTrack(t.id);
+      applyVolume();
     });
     const name = Object.assign(document.createElement('span'), { className: 'name', textContent: t.name });
     label.append(box, name);
-    const meta = Object.assign(document.createElement('span'), { className: 'meta', textContent: `${t.patch.replace(/-/g, ' ')} · ${t.role}` });
-    li.append(label, meta);
+    li.append(label);
+    if (t.sounds.length > 0) {
+      const select = document.createElement('select');
+      select.className = 'sound';
+      select.setAttribute('aria-label', `${t.name} sound`);
+      const current = patches.get(t.id) ?? t.patch;
+      for (const id of t.sounds) select.add(new Option(soundName(id), id, id === current, id === current));
+      select.addEventListener('change', () => {
+        patches.set(t.id, select.value);
+        saveTrack(t.id);
+        rebuild({ seconds: position(), speed });
+        renderTracks();
+      });
+      li.append(select);
+    }
+    const volume = Object.assign(document.createElement('input'), {
+      type: 'range',
+      min: '0',
+      max: '100',
+      step: '1',
+      value: String(trackVolume(t.id)),
+    });
+    volume.setAttribute('aria-label', `${t.name} volume`);
+    volume.addEventListener('input', () => {
+      trackVolumes.set(t.id, Number(volume.value));
+      saveTrack(t.id);
+      applyVolume();
+    });
+    li.append(volume);
+    if (t.sounds.length === 0) {
+      const meta = Object.assign(document.createElement('span'), {
+        className: 'meta',
+        textContent: `${t.patch.replace(/-/g, ' ')} · ${t.role}`,
+      });
+      li.append(meta);
+    }
     return li;
   }));
 }
@@ -121,6 +239,10 @@ async function openFile(file: File | { name: string; bytes: Uint8Array }): Promi
     score = read;
     fileName = file.name;
     muted.clear();
+    patches.clear();
+    trackVolumes.clear();
+    // The stored track settings are keyed by track id, so read the ids from a first conversion.
+    for (const t of convert(score, { fileName }).tracks) restoreTrack(t.id, t.sounds);
     speed = 1;
     speedInput.value = '100';
     $('speed-out').textContent = '100%';
@@ -176,16 +298,15 @@ function setupTab(): void {
   scheduleTabRender();
 }
 
+/**
+ * Puts the row's top 8 px below the panel's top, so the rows after it fill the rest of the panel.
+ * Only the tab view scrolls; the page itself does not move.
+ */
 function scrollTabRow(rowIndex: number): void {
   const row = tabLayout?.rows[rowIndex];
   if (!row) return;
-  const viewHeight = tabView.clientHeight;
-  const top = row.y;
-  const bottom = row.y + row.height;
-  if (top >= tabView.scrollTop && bottom <= tabView.scrollTop + viewHeight) return;
-  let target = top - viewHeight / 3;
-  if (bottom > target + viewHeight) target = bottom - viewHeight;
-  target = Math.max(0, target);
+  const max = Math.max(0, tabView.scrollHeight - tabView.clientHeight);
+  const target = clamp(row.y - 8, 0, max);
   if (Math.abs(tabView.scrollTop - target) < 1) return;
   tabSuppressScroll = true;
   tabView.scrollTop = target;
@@ -213,9 +334,9 @@ function ensureEngine(): Engine {
     engine.onEnded = updatePlayButton;
     if (song) {
       engine.load(song);
-      engine.setStyle(style);
       applyLoop();
       engine.seek(pendingPosition);
+      applyVolume();
     }
   }
   return engine;
@@ -240,6 +361,8 @@ function updatePlayButton(): void {
   playButton.textContent = playing ? 'Pause' : 'Play';
   playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
+
+restoreMaster();
 
 playButton.addEventListener('click', async () => {
   if (!song) return;
@@ -274,9 +397,11 @@ seek.addEventListener('change', () => {
   else pendingPosition = seconds;
 });
 
-styleSelect.addEventListener('change', () => {
-  style = styleSelect.value as StyleId;
-  engine?.setStyle(style);
+masterInput.addEventListener('input', () => {
+  masterVolume = clamp(Math.round(Number(masterInput.value)), 0, 100);
+  masterOut.textContent = `${masterVolume}%`;
+  storageSet(MASTER_KEY, String(masterVolume));
+  engine?.setVolume(masterVolume / 100);
 });
 
 speedInput.addEventListener('input', () => {
@@ -337,6 +462,13 @@ tabView.addEventListener('click', (event) => {
   const seconds = tickToSeconds(song, song.bars[found].startTick);
   if (engine) engine.seek(seconds);
   else pendingPosition = seconds;
+  // A click is a deliberate move, so scroll to that row now instead of waiting out the pause.
+  const at = tabLayout ? cursorAt(tabLayout, written, 0) : null;
+  if (at) {
+    tabCursorRow = at.row;
+    tabUserScrollAt = 0;
+    scrollTabRow(at.row);
+  }
 });
 
 const tabResize = new ResizeObserver(() => {
@@ -348,7 +480,7 @@ tabResize.observe(tabView);
 
 $('download').addEventListener('click', () => {
   if (!score) return;
-  const text = convert(score, { style, speed, muted, fileName }).text;
+  const text = convert(score, { speed, muted, fileName, patches, volumes: volumeMap() }).text;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   a.download = `${fileName.replace(/\.[^.]+$/, '') || 'song'}.song`;
@@ -409,6 +541,7 @@ Object.assign(window, {
     get song() { return song; },
     get conversion() { return conversion; },
     get tabLayout() { return tabLayout; },
+    get masterVolume() { return masterVolume; },
     tickToSeconds,
   },
 });

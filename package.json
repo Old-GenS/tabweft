@@ -16,7 +16,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check:gp": "node tools/check-gp.ts",
-    "check:browser": "node tools/check-browser.mjs"
+    "check:browser": "node tools/check-browser.mjs",
+    "check:balance": "node tools/check-balance.mjs",
+    "measure:levels": "node tools/measure-levels.mjs"
   },
   "dependencies": {
     "toneweft": "github:Old-GenS/toneweft#87324ee297be7bf6c1ffac88e749ae4937896b7d"

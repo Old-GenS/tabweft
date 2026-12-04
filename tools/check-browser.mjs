@@ -1,6 +1,7 @@
 // Browser check: starts a Vite server on a free port, opens the page in headless Chromium (muted),
-// loads the example (or a Guitar Pro file given as an argument), plays it, changes the speed,
-// mutes a track and sets a loop, and fails on any page error or when no sound is produced.
+// loads the example (or a Guitar Pro file given as an argument), plays it, and checks the master
+// and track volumes, live mute, Sound menus, the wide tab panel, speed and loops. It fails on any
+// page error or when no sound is produced.
 // It reuses Toneweft's DevTools helper, which ships in the toneweft package.
 //   npm run check:browser
 //   npm run check:browser -- path/to/song.gp
@@ -27,7 +28,7 @@ try {
     if (msg.method === 'Runtime.exceptionThrown') problems.push(`page error: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') problems.push(`console error: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
   });
-  await page.viewport(1100, 900);
+  await page.viewport(1400, 900);
   await page.goto(url, 2500);
   const ev = page.ev;
 
@@ -60,6 +61,35 @@ try {
   await sleep(500);
   const cursorB = await ev(`document.querySelector('.tab-cursor-line')?.getAttribute('x1') ?? ''`);
   check(cursorA !== '' && cursorB !== '' && cursorA !== cursorB, `tab cursor moves (${cursorA} -> ${cursorB})`);
+
+  const panel = await ev(`(() => ({
+    width: document.querySelector('.tab-panel').getBoundingClientRect().width,
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+  }))()`);
+  check(panel.width > 900, `tab panel is ${Math.round(panel.width)} px wide at 1400 px`);
+  check(!panel.overflow, 'no sideways scroll at 1400 px');
+
+  const master = await ev(`(() => {
+    const slider = document.getElementById('master');
+    slider.value = '30';
+    slider.dispatchEvent(new Event('input'));
+    return { volume: window.tabweft.engine.volumeValue, playing: window.tabweft.engine.playing };
+  })()`);
+  check(Math.abs(master.volume - 0.3) < 1e-9, `master slider sets engine volume ${master.volume}`);
+  check(master.playing, 'keeps playing after a master volume change');
+
+  const trackVolume = await ev(`(() => {
+    const engine = window.tabweft.engine;
+    const before = engine.song;
+    const id = window.tabweft.conversion.tracks[0].id;
+    const slider = document.querySelector('#tracks li input[type="range"]');
+    slider.value = '40';
+    slider.dispatchEvent(new Event('input'));
+    return { volume: engine.getLayerVolume(id), same: engine.song === before, playing: engine.playing };
+  })()`);
+  check(Math.abs(trackVolume.volume - 0.4) < 1e-9, `track slider sets layer volume ${trackVolume.volume}`);
+  check(trackVolume.same, 'track volume changes without reloading the song');
+  check(trackVolume.playing, 'keeps playing after a track volume change');
 
   const seeked = await ev(`(() => {
     const conv = window.tabweft.conversion;
@@ -96,11 +126,35 @@ try {
   const slow = await ev(`({ playing: window.tabweft.engine.playing, tempo: window.tabweft.song.meta.tempo })`);
   check(slow.playing, 'keeps playing after a speed change');
 
-  await ev(`document.querySelector('#tracks input').click()`);
+  const mute = await ev(`(() => {
+    const engine = window.tabweft.engine;
+    const before = engine.song;
+    const id = window.tabweft.conversion.tracks[0].id;
+    document.querySelector('#tracks input[type="checkbox"]').click();
+    return { volume: engine.getLayerVolume(id), same: engine.song === before, playing: engine.playing };
+  })()`);
+  check(mute.volume === 0, `unticking a track sets its layer volume ${mute.volume}`);
+  check(mute.same, 'muting does not reload the song');
+  check(mute.playing, 'keeps playing after muting a track');
+
+  const sound = await ev(`(() => {
+    const engine = window.tabweft.engine;
+    const before = engine.song;
+    const select = document.querySelector('#tracks select');
+    select.value = 'crunch-guitar';
+    select.dispatchEvent(new Event('change'));
+    return { changed: select.value, same: engine.song === before };
+  })()`);
   await sleep(800);
-  const mutedVol = await ev(`window.tabweft.conversion.text.split('\\n').find((l) => l.startsWith('track '))`);
-  check(/vol=0(\s|$)/.test(mutedVol), 'unticking a track writes it at vol=0');
-  check(await ev(`window.tabweft.engine.playing`), 'keeps playing after muting a track');
+  const soundState = await ev(`(() => {
+    const track = window.tabweft.conversion.tracks.find((t) => t.id === 'clean-guitar');
+    const line = window.tabweft.conversion.text.split('\\n').find((l) => l.startsWith('track clean-guitar '));
+    return { patch: track?.patch, line, same: window.tabweft.engine.song === window.tabweft.song, playing: window.tabweft.engine.playing };
+  })()`);
+  check(sound.changed === 'crunch-guitar' && soundState.patch === 'crunch-guitar', 'Sound menu picks crunch-guitar');
+  check(/inst=bank:crunch-guitar(\s|$)/.test(soundState.line ?? ''), `converted guitar line has the chosen sound`);
+  check(!sound.same, 'a sound change reloads the song');
+  check(soundState.playing, 'keeps playing after a sound change');
 
   await ev(`(() => {
     document.getElementById('loop-from').value = '2';
@@ -115,13 +169,11 @@ try {
   await sleep(300);
   check(!(await ev(`window.tabweft.engine.playing`)), 'pauses after Pause');
 
-  if (shots) {
-    await page.viewport(390, 844, 2);
-    await sleep(400);
-    await page.screenshot(`${shots}/phone.png`);
-    const overflow = await ev(`document.documentElement.scrollWidth > window.innerWidth`);
-    check(!overflow, 'no sideways scroll at phone width');
-  }
+  await page.viewport(390, 844, 2);
+  await sleep(400);
+  if (shots) await page.screenshot(`${shots}/phone.png`);
+  const overflow = await ev(`document.documentElement.scrollWidth > window.innerWidth`);
+  check(!overflow, 'no sideways scroll at phone width');
 } finally {
   await page.close();
   await server.close();

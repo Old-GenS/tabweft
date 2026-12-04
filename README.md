@@ -11,11 +11,14 @@ Live: https://old-gens.github.io/tabweft/
 
 - Opens Guitar Pro 7 and 8 files (`.gp`) and Guitar Pro 3, 4, 5 and 6 files (`.gp3`, `.gp4`,
   `.gp5`, `.gpx`) by file picker or drag and drop, plus a built-in example.
-- Plays every track, with a track list to mute parts, a style picker (Toneweft's nine styles), a
-  speed control from 25% to 150%, a seek bar showing the bar and section, and a bar loop.
-- Draws the chosen fretted track as tablature: string lines and fret numbers, bar numbers, sections,
-  time signatures, repeats and endings, with a cursor that follows playback and scrolls to keep it
-  in view. Click a bar to seek there.
+- Plays every track in Toneweft's `studio` style, with a master volume, a track list to mute parts
+  and set each track's volume, a Sound menu on every guitar and bass track (Toneweft's bank
+  instruments), a speed control from 25% to 150%, a seek bar showing the bar and section, and a bar
+  loop. Volume, mute and sound choices are remembered in the browser for each file.
+- Draws the chosen fretted track as tablature, nearly the full window width and tall enough to show
+  the coming bars: string lines and fret numbers, bar numbers, sections, time signatures, repeats
+  and endings, with a cursor that follows playback and keeps the current row near the top. Click a
+  bar to seek there.
 - Shows the converted Toneweft song text and saves it as a `.song` file.
 
 ### What carries over
@@ -42,14 +45,30 @@ The sound is Toneweft's synthesized instruments, not sampled guitars.
   ([docs/gpif.md](docs/gpif.md)). Guitar Pro 6: a BCFZ/BCFS reader for the same GPIF XML. Guitar
   Pro 3-5: a byte reader and the binary reader ([docs/gp5.md](docs/gp5.md)).
 - `src/convert/` turns the model into Toneweft song text: repeats unrolled, positions snapped to a
-  20-tick grid and spelled as Toneweft durations, a bank instrument and role picked per track.
+  20-tick grid and spelled as Toneweft durations, a bank instrument and role picked per track, and
+  each track on its own Toneweft layer so the page can fade it.
+- `src/convert/levels.ts` is a generated loudness table: every bank instrument the converter can
+  pick, measured with BS.1770-4 gated loudness. The converter sets each track's default `vol=` from
+  it, so a part keeps its planned level whatever Sound is chosen.
 - `src/ui/tabLayout.ts` turns a staff's bars into rows of tablature in pure code (no DOM), and
   `src/ui/tab.ts` draws those rows as SVG and moves the playback cursor.
-- `src/main.ts` is the page. Muting a track or changing the speed converts the file again and
-  reloads the song at the same place.
+- `src/main.ts` is the page. A change of speed or track sound converts the file again and reloads
+  the song at the same place; volume and mute are applied to the running engine from its layers.
 
 The song text is the boundary between the importer and the engine, so any conversion can be read,
 checked with Toneweft's own tools (`npx toneweft check`, `npx toneweft balance`) and saved.
+
+### How default volumes are chosen
+
+A track's default `vol=` comes from the measured loudness of its bank instrument and its role. The
+lead sits at a reference level, chords 2 dB under it, bass 3 dB under it, drums 1 dB under it, and
+the other pitched roles 4 dB under it (the lead's reference is -27 LUFS at the track). Because
+`vol=` is a linear gain, the value is `10^((target - measured) / 20)`. A quiet instrument that needs
+more than 1 is written as `vol=1 vol.studio=<gain>` (Toneweft allows up to 4 there), so every sound
+in a Sound menu reaches its target. `npm run measure:levels` renders a short phrase on every instrument
+in headless Chromium through the real engine and rewrites `src/convert/levels.ts`; it and
+`npm run check:balance` use Toneweft's balance and gated-loudness measurement, so the defaults can
+be checked with the same numbers Toneweft's own tools report.
 
 ## Commands
 
@@ -61,6 +80,8 @@ npm run typecheck
 npm run build                        # typecheck + production build in dist/
 npm run check:gp -- <folder|file>    # convert Guitar Pro files and parse the results with Toneweft
 npm run check:gp -- <folder> --write tmp/out   # ... and save each conversion as a .song file
+npm run check:balance -- <file>      # convert a file and run Toneweft's balance check on it
+npm run measure:levels               # re-measure the bank instruments and rewrite src/convert/levels.ts
 npm run check:browser                # headless browser check of the page with the example
 npm run check:browser -- song.gp     # ... with your own file
 node tools/make-demo.ts              # rebuild public/demo.gp, demo.gp5 and demo.gpx, the example and test fixtures
@@ -72,9 +93,10 @@ one). It runs muted and starts and stops its own server.
 ## Toneweft
 
 Toneweft is installed from GitHub at a pinned commit, like the games that use it. To move to a
-newer Toneweft, change the commit in `package.json`, run `npm install`, then `npm test`,
-`npm run check:browser` and `npm run build`. Engine changes (a new guitar sound or technique) belong
-in Toneweft as general features, not here.
+newer Toneweft, change the commit in `package.json`, run `npm install`, then `npm run measure:levels`,
+commit the regenerated `src/convert/levels.ts`, and run `npm test`, `npm run check:browser` and
+`npm run build`. Engine changes (a new guitar sound or technique) belong in Toneweft as general
+features, not here.
 
 ## Credits
 
@@ -93,7 +115,8 @@ out the formats and shared what they found:
   whose Guitar Pro importers were consulted for the GPIF layout.
 
 Built with [TypeScript](https://www.typescriptlang.org/), [Vite](https://vite.dev/) and
-[Vitest](https://vitest.dev/). The sound is [Toneweft](https://github.com/Old-GenS/toneweft).
+[Vitest](https://vitest.dev/). The sound is [Toneweft](https://github.com/Old-GenS/toneweft), and
+the default track volumes are measured with Toneweft's own balance and gated-loudness tools.
 What we learned about the formats is written up in [docs/gpif.md](docs/gpif.md) and
 [docs/gp5.md](docs/gp5.md) for anyone doing the same.
 

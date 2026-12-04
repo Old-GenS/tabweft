@@ -3,7 +3,10 @@ import { INSTRUMENTS, parseSong } from 'toneweft';
 import { describe, expect, it } from 'vitest';
 import { convert } from '../src/convert/toSong.ts';
 import { DURATIONS, spell } from '../src/convert/durations.ts';
-import { drumName, patchFor } from '../src/convert/instruments.ts';
+import {
+  BASS_SOUNDS, drumName, GUITAR_SOUNDS, patchFor, soundChoicesFor,
+} from '../src/convert/instruments.ts';
+import { PATCH_LOUDNESS } from '../src/convert/levels.ts';
 import { playOrder } from '../src/convert/repeats.ts';
 import type { GpMasterBar, GpScore } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
@@ -117,7 +120,90 @@ describe('demo.gp', () => {
     const result = convert(await readGuitarPro(demo), { speed: 0.5, muted: new Set(['drums']) });
     expect(result.text).toContain('tempo: 50');
     expect(result.text).toContain('@bar 9 tempo=44');
-    expect(result.text).toMatch(/track drums role=drums inst=bank:studio-kit vol=0\n/);
+    expect(result.text).toMatch(/track drums role=drums layer=drums inst=bank:studio-kit vol=0\n/);
+  });
+
+  it('puts every track on its own layer', async () => {
+    const result = convert(await readGuitarPro(demo));
+    const lines = result.text.split('\n').filter((line) => line.startsWith('track '));
+    expect(lines).toHaveLength(result.tracks.length);
+    for (const line of lines) {
+      const id = /^track (\S+)/.exec(line)?.[1];
+      expect(id).toMatch(/^[a-z][a-z0-9-]*$/);
+      expect(line).toContain(` layer=${id} `);
+    }
+  });
+
+  it('swaps a guitar sound and keeps the track id', async () => {
+    const result = convert(await readGuitarPro(demo), {
+      patches: new Map([['clean-guitar', 'crunch-guitar']]),
+    });
+    const guitar = result.tracks.find((track) => track.id === 'clean-guitar');
+    expect(guitar?.patch).toBe('crunch-guitar');
+    expect(result.text).toContain(
+      'track clean-guitar role=chords layer=clean-guitar inst=bank:crunch-guitar',
+    );
+  });
+
+  it('ignores a sound outside the track\'s list', async () => {
+    const result = convert(await readGuitarPro(demo), {
+      patches: new Map([['clean-guitar', 'grand-piano']]),
+    });
+    expect(result.tracks.find((track) => track.id === 'clean-guitar')?.patch)
+      .toBe('clean-electric');
+  });
+
+  it('scales the written volume by the volumes option', async () => {
+    const score = await readGuitarPro(demo);
+    const full = convert(score);
+    const guitar = full.tracks.find((track) => track.id === 'clean-guitar')!;
+    const half = convert(score, { volumes: new Map([['clean-guitar', 0.5]]) });
+    const line = half.text.split('\n').find((text) => text.startsWith('track clean-guitar '))!;
+    const written = Number(/vol=([0-9.]+)/.exec(line)?.[1]);
+    expect(written).toBe(Math.round(guitar.defaultVol * 0.5 * 100) / 100);
+  });
+});
+
+describe('sounds', () => {
+  it('offers guitar sounds to the guitar, bass sounds to the bass, and none to drums', async () => {
+    const score = await readGuitarPro(demo);
+    expect(soundChoicesFor(score.tracks[0])).toEqual(GUITAR_SOUNDS);
+    expect(soundChoicesFor(score.tracks[1])).toEqual(BASS_SOUNDS);
+    expect(soundChoicesFor(score.tracks[2])).toEqual([]);
+  });
+
+  it('has a loudness for every sound the converter can pick', () => {
+    const ids = new Set([...GUITAR_SOUNDS, ...BASS_SOUNDS, 'studio-kit']);
+    for (let program = 0; program < 128; program += 1) {
+      ids.add(patchFor({ name: '', type: '', program, drums: false, staves: [] }));
+    }
+    for (const type of ['bass', 'nylon', 'steel', 'acoustic', 'guitar', 'banjo', 'ukulele', 'mandolin', 'piano', 'other', '']) {
+      ids.add(patchFor({ name: '', type, program: null, drums: false, staves: [] }));
+    }
+    for (const id of ids) {
+      expect(typeof PATCH_LOUDNESS[id], `${id} has a measured loudness`).toBe('number');
+    }
+  });
+
+  it('matches every guitar sound to the same loudness', async () => {
+    const score = await readGuitarPro(demo);
+    const levels = GUITAR_SOUNDS.map((sound) => {
+      const result = convert(score, { patches: new Map([['clean-guitar', sound]]) });
+      const track = result.tracks.find((candidate) => candidate.id === 'clean-guitar')!;
+      const clamped = track.defaultVol === 0.05 || track.defaultVol === 4;
+      return {
+        sound,
+        clamped,
+        level: PATCH_LOUDNESS[track.patch] + 20 * Math.log10(track.defaultVol),
+      };
+    });
+    for (let i = 0; i < levels.length; i += 1) {
+      for (let j = i + 1; j < levels.length; j += 1) {
+        if (levels[i].clamped || levels[j].clamped) continue;
+        expect(Math.abs(levels[i].level - levels[j].level), `${levels[i].sound} vs ${levels[j].sound}`)
+          .toBeLessThanOrEqual(0.5);
+      }
+    }
   });
 });
 

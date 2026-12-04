@@ -12,7 +12,8 @@
 import { INSTRUMENTS, midiName, ROLE_RANGES, type PitchedRole, type Role, type StyleId } from 'toneweft';
 import type { GpBeat, GpScore, GpTrack } from '../gp/model.ts';
 import { DURATIONS, MIN_TICKS, snap, spell } from './durations.ts';
-import { drumName, isBassTrack, patchFor } from './instruments.ts';
+import { drumName, isBassTrack, patchFor, soundChoicesFor } from './instruments.ts';
+import { PATCH_LOUDNESS } from './levels.ts';
 import { playOrder } from './repeats.ts';
 
 export interface ConvertOptions {
@@ -24,6 +25,10 @@ export interface ConvertOptions {
   muted?: ReadonlySet<string>;
   /** Used as the title when the file has none. */
   fileName?: string;
+  /** Track id -> bank instrument id from that track's Sound menu. */
+  patches?: ReadonlyMap<string, string>;
+  /** Track id -> a 0..1 multiplier on the track's loudness-matched default volume. */
+  volumes?: ReadonlyMap<string, number>;
 }
 
 export interface TrackInfo {
@@ -33,6 +38,30 @@ export interface TrackInfo {
   patch: string;
   role: Role;
   notes: number;
+  /** The bank instrument ids this track's Sound menu offers; empty means no menu. */
+  sounds: string[];
+  /** The track's gain before the page's volume slider, matched to its role's loudness (up to 4). */
+  defaultVol: number;
+}
+
+/** Reference loudness of a lead part at the track level, before the master volume. */
+const TARGET_LUFS = -27;
+/** The most a track's gain can be: Toneweft's `vol.<style>=` goes up to 4 (+12 dB). */
+const MAX_GAIN = 4;
+/** How far each role sits under the lead's reference loudness. */
+const ROLE_OFFSET: Record<Role, number> = {
+  lead: 0, lead2: -4, counter: -4, pad: -4, chords: -2, bass: -3, arp: -4, drums: -1,
+};
+
+/**
+ * The gain that brings a patch to its role's target, or the old default when it is unmeasured.
+ * Above 1 it is written as `vol.<style>=`, since `vol=` stops at 1.
+ */
+function defaultVolume(patch: string, role: Role): number {
+  const loudness = PATCH_LOUDNESS[patch];
+  if (loudness === undefined) return role === 'drums' ? 0.7 : role === 'bass' ? 0.6 : 0.8;
+  const target = TARGET_LUFS + ROLE_OFFSET[role];
+  return Math.round(clamp(10 ** ((target - loudness) / 20), 0.05, MAX_GAIN) * 100) / 100;
 }
 
 export interface Conversion {
@@ -69,6 +98,12 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 function slug(name: string): string {
   return name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/** A track id that is also a valid Toneweft layer name: lowercase, and starting with a letter. */
+function trackId(name: string): string {
+  const id = slug(name) || 'track';
+  return /^[a-z]/.test(id) ? id : `track-${id}`;
 }
 
 /** How many octaves a bank patch sounds away from the written note (a plucked string at -1). */
@@ -140,7 +175,15 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
   for (const lane of lanes) {
     const staff = lane.track.staves[lane.staff];
     const drums = lane.track.drums;
-    const patch = patchFor(lane.track);
+    // The id (and its layer) comes from the lane's name alone, never from the chosen sound or
+    // volume, so it stays the same as the user changes them.
+    const baseId = trackId(lane.name);
+    let id = baseId;
+    for (let k = 2; usedIds.has(id); k += 1) id = `${baseId}-${k}`;
+    const defaultPatch = patchFor(lane.track);
+    const sounds = soundChoicesFor(lane.track);
+    const wanted = options.patches?.get(id);
+    const patch = wanted !== undefined && sounds.includes(wanted) ? wanted : defaultPatch;
     const shift = -12 * patchOctave(patch);
 
     // Events per written bar, with starts in exact (unsnapped) ticks.
@@ -239,7 +282,9 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
     let role: Role;
     if (drums) role = 'drums';
     else {
-      const all = flat.flatMap((e) => e.pitches);
+      // The role comes from the written register, before the chosen sound's octave shift, so
+      // switching a track's sound never changes its role or volume target.
+      const all = flat.flatMap((e) => e.pitches.map((pitch) => pitch - shift));
       const lo = Math.min(...all);
       const hi = Math.max(...all);
       if (isBassTrack(lane.track)) role = 'bass';
@@ -287,8 +332,6 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       }
     }
 
-    let id = slug(lane.name) || 'track';
-    for (let k = 2; usedIds.has(id); k += 1) id = `${slug(lane.name) || 'track'}-${k}`;
     usedIds.add(id);
 
     let velocity = 100;
@@ -338,10 +381,26 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
 
     const lines: string[] = [];
     for (let i = 0; i < barTexts.length; i += 4) lines.push(`| ${barTexts.slice(i, i + 4).join(' | ')} |`);
-    // A held bass reads louder than plucked parts at the same volume, so it starts lower.
-    const vol = options.muted?.has(id) ? 0 : drums ? 0.7 : role === 'bass' ? 0.6 : 0.8;
-    trackTexts.push([`track ${id} role=${role} inst=bank:${patch} vol=${vol}`, ...lines, ''].join('\n'));
-    trackInfos.push({ id, name: lane.name, patch, role, notes: flat.filter((e) => !e.rest && !e.tieFrom).length });
+    const defaultVol = defaultVolume(patch, role);
+    const multiplier = options.volumes?.get(id) ?? 1;
+    const gain = options.muted?.has(id)
+      ? 0
+      : Math.round(clamp(defaultVol * multiplier, 0, MAX_GAIN) * 100) / 100;
+    const volText = gain <= 1 ? `vol=${gain}` : `vol=1 vol.${style}=${gain}`;
+    trackTexts.push([
+      `track ${id} role=${role} layer=${id} inst=bank:${patch} ${volText}`,
+      ...lines,
+      '',
+    ].join('\n'));
+    trackInfos.push({
+      id,
+      name: lane.name,
+      patch,
+      role,
+      notes: flat.filter((e) => !e.rest && !e.tieFrom).length,
+      sounds,
+      defaultVol,
+    });
   }
 
   if (trackTexts.length === 0) throw new Error('the score has no notes to play');
