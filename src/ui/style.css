@@ -1,0 +1,98 @@
+:root {
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --text: #1f1b16;
+  --muted: #6b6359;
+  --line: #e4ddd3;
+  --accent: #c2410c;
+  --accent-text: #ffffff;
+  --warn-bg: #fff4e5;
+  --warn-text: #7a4100;
+  --error: #b42318;
+  --radius: 10px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171411;
+    --surface: #221e1a;
+    --text: #efe9e1;
+    --muted: #a69d92;
+    --line: #3a332c;
+    --accent: #f97316;
+    --accent-text: #1a0f05;
+    --warn-bg: #3a2a12;
+    --warn-text: #f5c77e;
+    --error: #ff8a7a;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); }
+
+.page { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+.masthead h1 { margin: 0; font-size: 1.9rem; letter-spacing: -0.02em; }
+.lede { margin: 6px 0 24px; color: var(--muted); }
+
+.drop {
+  display: grid; gap: 4px; place-items: center; text-align: center;
+  padding: 28px 16px; border: 2px dashed var(--line); border-radius: var(--radius);
+  background: var(--surface); cursor: pointer; transition: border-color 0.15s;
+}
+.drop:hover, .drop.over { border-color: var(--accent); }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop-main { font-weight: 600; }
+.drop-sub { color: var(--muted); font-size: 0.9rem; }
+
+.try { margin: 12px 0 0; color: var(--muted); font-size: 0.9rem; }
+.try button { padding: 4px 10px; font-size: 0.9rem; }
+.error { color: var(--error); margin: 16px 0 0; }
+
+.player { margin-top: 24px; }
+.song-head h2 { margin: 0; font-size: 1.4rem; }
+.artist { margin: 2px 0 16px; color: var(--muted); }
+
+button, select, input[type='number'] {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.play { background: var(--accent); color: var(--accent-text); border-color: var(--accent); min-width: 84px; font-weight: 600; }
+
+.transport { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.where { flex: 1 1 260px; min-width: 0; }
+.where input { width: 100%; accent-color: var(--accent); }
+.where-text { display: flex; gap: 12px; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.where-text #time { margin-left: auto; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: end; margin: 20px 0 8px; }
+.controls > label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.controls input[type='range'] { accent-color: var(--accent); }
+.loop { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 8px; margin: 0; }
+.loop legend { font-size: 0.85rem; color: var(--muted); padding: 0 4px; }
+.loop input[type='number'] { width: 4.5em; padding: 4px 6px; }
+.check { display: flex; gap: 4px; align-items: center; font-size: 0.9rem; }
+
+h3 { margin: 24px 0 8px; font-size: 1rem; }
+.tracks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.tracks li { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.tracks li:first-child { border-top: 0; }
+.tracks label { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+.tracks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tracks .meta { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+
+.warnings { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 6px; }
+.warnings li { background: var(--warn-bg); color: var(--warn-text); padding: 8px 12px; border-radius: 8px; font-size: 0.9rem; }
+
+.source { margin-top: 24px; }
+.source summary { cursor: pointer; font-weight: 600; }
+.source p { color: var(--muted); font-size: 0.9rem; }
+.source pre { max-height: 360px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-size: 0.8rem; }
+
+.foot { margin-top: 40px; color: var(--muted); font-size: 0.85rem; }
+.foot a { color: inherit; }

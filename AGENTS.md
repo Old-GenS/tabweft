@@ -1,0 +1,47 @@
+# AGENTS.md
+
+Tabweft opens Guitar Pro files in the browser and plays them through Toneweft. It uses TypeScript,
+Vite and Web Audio (through Toneweft), with no framework and no runtime dependency besides
+Toneweft. Pushing to `main` deploys to GitHub Pages, and a failing test blocks the deploy.
+`CLAUDE.md` only imports this file.
+
+Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
+`npm run check:gp -- <folder|file>`, `npm run check:browser [-- file.gp]`.
+
+## Read before changing
+
+- What it does and how the pieces fit: [README.md](README.md)
+- The Guitar Pro 7/8 file layout as Tabweft reads it: [docs/gpif.md](docs/gpif.md)
+- The song format it writes: Toneweft's `docs/song-format.md` (in `node_modules/toneweft/docs/`)
+
+## Rules
+
+- Code is grouped by layer: `src/gp/` reads files into the model in `src/gp/model.ts`,
+  `src/convert/` turns the model into Toneweft song text, and `src/main.ts` plus `src/ui/` is the
+  page. Everything in `src/gp/` and `src/convert/` stays free of the DOM and audio, so Vitest and
+  the Node tools can run it.
+- No runtime dependencies besides Toneweft. Read formats with our own code and the platform
+  (`DecompressionStream`, `TextDecoder`), not a library.
+- Toneweft is pinned to a commit in `package.json`. Don't change Toneweft from this repo; an engine
+  feature Tabweft needs (a guitar technique, a sound) goes into Toneweft as a general feature and
+  is picked up by moving the pin.
+- The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
+  build a Toneweft `Song` object by hand.
+- A new reader (GP5, GP6) fills the same model; the converter should not need to know which format
+  a score came from.
+- The Guitar Pro format is not published. When reading something new, learn the layout from real
+  files and open-source readers (alphaTab, TuxGuitar, PyGuitarPro), write our own code, and note
+  what was learned in `docs/gpif.md`. alphaTab is MPL-2.0: read it, don't copy it.
+- Don't commit other people's Guitar Pro files, including open-source projects' test files. Test
+  against them locally with `npm run check:gp`. The committed example and fixture,
+  `public/demo.gp`, is built from scratch by `tools/make-demo.ts`; change that script, not the
+  file.
+- Files a user opens stay in their browser. Nothing is uploaded or stored.
+- Before committing: `npm test`, `npm run typecheck`, `npm run build`, and for page or converter
+  changes `npm run check:browser`. Unit tests can't hear the result: for converter changes, also
+  open the example or a real file in `npm run dev` and listen.
+- Start your own dev or preview server on a free port and stop it when your check is done.
+  `check:browser` starts and stops its own.
+- Docs describe only what the code does now. When a change makes a doc statement false, fix the
+  doc in the same change.
+- Files use LF line endings, UTF-8, and 2-space indents.

@@ -1,0 +1,30 @@
+{
+  "name": "tabweft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open Guitar Pro files in the browser and play them through the Toneweft engine.",
+  "license": "MIT",
+  "author": "SZ",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check:gp": "node tools/check-gp.ts",
+    "check:browser": "node tools/check-browser.mjs"
+  },
+  "dependencies": {
+    "toneweft": "github:Old-GenS/toneweft#87324ee297be7bf6c1ffac88e749ae4937896b7d"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "7.0.2",
+    "vite": "8.3.5",
+    "vitest": "5.0.5"
+  }
+}
