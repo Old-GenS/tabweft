@@ -1,110 +1,187 @@
-// Turns a bend curve into the chain boundaries Toneweft can play. Toneweft bends only to whole
-// semitones, and each bend point glides for at most 0.1 s before holding, so a slow rise is written
-// as a step per semitone and a fast one as a single step. Pure: no DOM and no audio.
+// Turns a note's bend curves into the chain Toneweft can play: a hold at the note start, then one
+// span per straight part of the curve. Toneweft glides linearly between bend points and keeps
+// cents, so the chain follows the curve the file draws. Pure: no DOM and no audio.
 
 import type { GpBendPoint } from '../gp/model.ts';
 
-export interface BendStep {
-  /** Ticks from the note's start. */
-  at: number;
-  /** Whole semitones from the fretted pitch. */
-  semis: number;
+export interface BendSpan {
+  /** Length in ticks, a multiple of GRID and at least MIN_TICKS. */
+  ticks: number;
+  /** Semitones from each voice's fretted pitch at the END of the span, rounded to 0.01. */
+  semis: number[];
+  /** True when the span glides (^^) from the previous values to `semis`; false when it holds. */
+  glide: boolean;
 }
 
-const GRID = 20;
-/** A boundary this close to the one before it is merged into it. */
-const MIN_GAP = 40;
-/** Toneweft glides for at most this long per bend point. */
-const GLIDE_SECONDS = 0.1;
+export const GRID = 20;
+export const MIN_TICKS = 40;
 
-/** Rounds a bend value, keeping a quarter-tone-ish value out of the way of a real bend. */
-function roundBend(value: number, largest: number): number {
-  if (largest < 0.75) return Math.round(value);
-  const magnitude = Math.abs(value);
-  const fraction = magnitude - Math.floor(magnitude);
-  // A value near a half rounds away from zero, so a real bend keeps its direction and size.
-  if (Math.abs(fraction - 0.5) <= 0.25) return Math.sign(value) * Math.ceil(magnitude);
-  return Math.round(value);
+/** Rounds a bend value to hundredths of a semitone, the precision the song format writes. */
+function roundValue(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function snap(at: number): number {
   return Math.round(at / GRID) * GRID;
 }
 
-/**
- * The bend chain for one note: boundaries in ticks from its start, with the whole-semitone pitch
- * each one glides to. The first boundary is at 0. A bend whose largest value is under a whole
- * semitone is a quarter-tone curl: one semitone at its peak, held to the note's end.
- */
-export function bendSteps(
-  points: GpBendPoint[],
+function clamp(value: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, value));
+}
+
+function equalValues(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+/** One voice's value at `ticks` through the note. Points outside the curve hold its end value. */
+function valueAt(points: GpBendPoint[] | null, ticks: number, durationTicks: number): number {
+  if (!points || points.length === 0) return 0;
+  if (points.length === 1) return roundValue(points[0].semis);
+  const pos = durationTicks > 0 ? ticks / durationTicks : 0;
+  if (pos <= points[0].pos) return roundValue(points[0].semis);
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (pos <= b.pos) {
+      if (b.pos === a.pos) return roundValue(b.semis);
+      const share = (pos - a.pos) / (b.pos - a.pos);
+      return roundValue(a.semis + share * (b.semis - a.semis));
+    }
+  }
+  return roundValue(points[points.length - 1].semis);
+}
+
+/** The values of every voice at `ticks`. */
+function valuesAt(
+  voices: (GpBendPoint[] | null)[],
+  ticks: number,
   durationTicks: number,
-  ticksPerSecond: number,
-): BendStep[] {
-  if (points.length === 0 || durationTicks <= 0) return [{ at: 0, semis: 0 }];
-  const sorted = [...points].sort((a, b) => a.pos - b.pos);
-  const largest = Math.max(...sorted.map((point) => Math.abs(point.semis)));
-  const start = roundBend(sorted[0].semis, largest);
-  const steps: BendStep[] = [{ at: 0, semis: start }];
+): number[] {
+  return voices.map((points) => valueAt(points, ticks, durationTicks));
+}
 
-  if (largest > 0 && largest < 0.75) {
-    let peak = 0;
-    for (let i = 1; i < sorted.length; i += 1) {
-      if (Math.abs(sorted[i].semis) > Math.abs(sorted[peak].semis)) peak = i;
-    }
-    const semis = sorted[peak].semis >= 0 ? 1 : -1;
-    if (sorted[peak].pos > 0) steps.push({ at: sorted[peak].pos * durationTicks, semis });
-    else steps[0] = { at: 0, semis };
-  } else {
-    for (let i = 1; i < sorted.length; i += 1) {
-      const a = sorted[i - 1];
-      const b = sorted[i];
-      if (a.semis === b.semis) continue;
-      const segmentTicks = (b.pos - a.pos) * durationTicks;
-      if (segmentTicks < GLIDE_SECONDS * ticksPerSecond) {
-        // Too fast to hear as a glide: jump to the target where the segment starts.
-        steps.push({ at: a.pos * durationTicks, semis: roundBend(b.semis, largest) });
-        continue;
-      }
-      const from = roundBend(a.semis, largest);
-      const to = roundBend(b.semis, largest);
-      if (to > from) {
-        for (let k = from + 1; k <= to; k += 1) {
-          addCrossing(k - 0.5, k);
-        }
-      } else if (to < from) {
-        for (let k = from - 1; k >= to; k -= 1) {
-          addCrossing(k + 0.5, k);
-        }
-      }
-      function addCrossing(target: number, semis: number): void {
-        const share = (target - a.semis) / (b.semis - a.semis);
-        if (share < 0 || share > 1) return;
-        const pos = a.pos + share * (b.pos - a.pos);
-        steps.push({ at: pos * durationTicks, semis });
-      }
-    }
-  }
-
-  // Snap to the grid, merge boundaries that land on top of each other, and drop repeats.
-  const snapped = steps
-    .map((step) => ({ at: Math.min(durationTicks, Math.max(0, snap(step.at))), semis: step.semis }))
-    .sort((a, b) => a.at - b.at);
-  const merged: BendStep[] = [];
-  for (const step of snapped) {
-    if (merged.length && step.at - merged[merged.length - 1].at < MIN_GAP) {
-      // Merge into the earlier boundary, keeping the later value.
-      merged[merged.length - 1] = { at: merged[merged.length - 1].at, semis: step.semis };
+/** Merges adjacent holds that end on the same values. Glides stay separate. */
+function mergeHolds(spans: BendSpan[]): BendSpan[] {
+  const out: BendSpan[] = [];
+  for (const span of spans) {
+    const prev = out[out.length - 1];
+    if (prev && !prev.glide && !span.glide && equalValues(prev.semis, span.semis)) {
+      prev.ticks += span.ticks;
     } else {
-      merged.push(step);
+      out.push({ ticks: span.ticks, semis: span.semis.slice(), glide: span.glide });
     }
   }
-  const out: BendStep[] = [];
-  for (const step of merged) {
-    if (out.length && out[out.length - 1].semis === step.semis) continue;
-    if (step.at >= durationTicks && out.length) continue;
-    out.push(step);
-  }
-  if (out.length === 0 || out[0].at !== 0) out.unshift({ at: 0, semis: start });
   return out;
+}
+
+/**
+ * The origin token cannot glide into the note, so a first span that glides gets a short hold at
+ * the note start in front of it. When the glide is too short to follow that hold, the whole span
+ * becomes the hold plus an instant step at its old end.
+ */
+function holdFirstSpan(spans: BendSpan[], start: number[]): BendSpan[] {
+  const first = spans[0];
+  if (!first || !first.glide) return spans;
+  if (first.ticks >= 2 * MIN_TICKS) {
+    return [
+      { ticks: MIN_TICKS, semis: start.slice(), glide: false },
+      { ticks: first.ticks - MIN_TICKS, semis: first.semis.slice(), glide: true },
+      ...spans.slice(1),
+    ];
+  }
+  if (first.ticks > MIN_TICKS) {
+    return [
+      { ticks: MIN_TICKS, semis: start.slice(), glide: false },
+      { ticks: first.ticks - MIN_TICKS, semis: first.semis.slice(), glide: false },
+      ...spans.slice(1),
+    ];
+  }
+  // Too short to split into two legal lengths: keep the note's attack and drop the tiny glide.
+  return [{ ticks: first.ticks, semis: start.slice(), glide: false }, ...spans.slice(1)];
+}
+
+/**
+ * Spans shorter than MIN_TICKS join their neighbour. A short glide that joins a hold becomes an
+ * instant step at that hold's start, since the hold now starts on the glide's target.
+ */
+function mergeShortSpans(spans: BendSpan[]): BendSpan[] {
+  const out = spans.map((span) => ({
+    ticks: span.ticks,
+    semis: span.semis.slice(),
+    glide: span.glide,
+  }));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < out.length; i += 1) {
+      if (out[i].ticks >= MIN_TICKS) continue;
+      if (out.length === 1) break;
+      if (i === out.length - 1) {
+        const short = out.pop()!;
+        const prev = out[out.length - 1];
+        prev.ticks += short.ticks;
+        prev.semis = short.semis;
+      } else {
+        const short = out[i];
+        const next = out[i + 1];
+        next.ticks += short.ticks;
+        out.splice(i, 1);
+      }
+      changed = true;
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * The bend chain for one note: each voice's value at the note start, and the spans whose lengths
+ * add up to the note duration. A null voice stays at 0 throughout.
+ */
+export function bendSpans(
+  voices: (GpBendPoint[] | null)[],
+  durationTicks: number,
+): { start: number[]; spans: BendSpan[] } {
+  const duration = Math.max(0, durationTicks);
+  // Snap the points themselves, so a boundary lands exactly on a point and keeps its value.
+  voices = voices.map((points) =>
+    points && duration > 0
+      ? points.map((point) => ({
+        pos: clamp(snap(point.pos * duration), 0, duration) / duration,
+        semis: point.semis,
+      }))
+      : points);
+  const start = valuesAt(voices, 0, duration);
+  if (duration === 0) {
+    return { start, spans: [] };
+  }
+
+  const boundaries = new Set<number>([0, duration]);
+  for (const points of voices) {
+    if (!points) continue;
+    for (const point of points) {
+      boundaries.add(clamp(snap(point.pos * duration), 0, duration));
+    }
+  }
+  const sorted = [...boundaries].sort((a, b) => a - b);
+  const spans: BendSpan[] = [];
+  let from = valuesAt(voices, sorted[0], duration);
+  for (let i = 1; i < sorted.length; i += 1) {
+    const to = valuesAt(voices, sorted[i], duration);
+    const ticks = sorted[i] - sorted[i - 1];
+    if (ticks > 0) {
+      spans.push({ ticks, semis: to, glide: !equalValues(from, to) });
+      from = to;
+    }
+  }
+  if (spans.length === 0) spans.push({ ticks: duration, semis: start.slice(), glide: false });
+
+  let out = mergeHolds(spans);
+  for (let pass = 0; pass < 8; pass += 1) {
+    if (out[0]?.glide) out = holdFirstSpan(out, start);
+    out = mergeShortSpans(out);
+    out = mergeHolds(out);
+    if (!out[0]?.glide && out.every((span) => span.ticks >= MIN_TICKS)) break;
+  }
+  return { start, spans: out };
 }

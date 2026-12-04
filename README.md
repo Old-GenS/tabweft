@@ -24,12 +24,12 @@ Live: https://old-gens.github.io/tabweft/
 ### What carries over
 
 Notes and chords from string and fret (with tuning and capo), rests, dotted notes, any tuplet,
-ties, dynamics and accents (as velocity), palm mutes and dead notes (as staccato), bends with
-their rise, hold and release (as timed glides), legato or shift slides (as glides), repeats and
-alternate endings, simile marks, a pickup bar,
-tempo and time-signature changes, multiple staves and voices (each its own track), and drums by
-General MIDI number. Grace notes, vibrato, harmonics, let-ring, tremolo picking and lyrics are not
-played; the page lists what was left out for each file.
+ties, dynamics and accents (as velocity), palm mutes and dead notes (as staccato), bends as linear
+glides between their points, exact to the cent, on single notes and chords, legato or shift slides
+(as glides), repeats and alternate endings, simile marks, a pickup bar, tempo and time-signature
+changes, multiple staves and voices (each its own track), and drums by General MIDI number. Grace
+notes, vibrato, harmonics, let-ring, tremolo picking and lyrics are not played; the page lists what
+was left out for each file.
 
 The sound is Toneweft's synthesized instruments, not sampled guitars.
 

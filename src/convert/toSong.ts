@@ -11,7 +11,7 @@
 
 import { INSTRUMENTS, midiName, PATCH_LOUDNESS, ROLE_RANGES, type PitchedRole, type Role, type StyleId } from 'toneweft';
 import type { GpBeat, GpNote, GpScore, GpTrack } from '../gp/model.ts';
-import { bendSteps } from './bends.ts';
+import { bendSpans, type BendSpan } from './bends.ts';
 import { DURATIONS, MIN_TICKS, snap, spell } from './durations.ts';
 import { drumName, isBassTrack, patchFor, soundChoicesFor } from './instruments.ts';
 import { playOrder } from './repeats.ts';
@@ -82,8 +82,8 @@ interface Event {
   staccato: boolean;
   tieFrom: boolean;
   tieNext: boolean;
-  /** The note's bend curve, or null. */
-  bend: GpNote['bend'];
+  /** One bend curve per voice, in the same order as the sorted `pitches`; null for no bend. */
+  bends: (GpNote['bend'] | null)[];
   slide: boolean;
   glideNext: boolean;
 }
@@ -142,7 +142,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
     }
   }
   const lengths = order.map((m, b) => (b === 0 && pickup ? pickupTicks : barTicks(score.masterBars[m].num, score.masterBars[m].den)));
-  // The written tempo at a master bar, after the speed multiplier. A bend's 0.1 s rule needs it.
+  // The written tempo at a master bar, after the speed multiplier.
   const tempoAt = (m: number) => {
     let bpm = score.tempos[0]?.bpm ?? 120;
     for (const t of score.tempos) if (t.bar <= m) bpm = t.bpm;
@@ -173,7 +173,6 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
   let drumsDropped = 0;
   let folded = 0;
   let overflow = 0;
-  let chordBends = 0;
   const usedIds = new Set<string>();
   const trackInfos: TrackInfo[] = [];
   const trackTexts: string[] = [];
@@ -205,21 +204,28 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
         }
         const event: Event = {
           start: pos, rest: true, pitches: [], velocity: 100, staccato: false, tieFrom: false,
-          tieNext: false, bend: null, slide: false, glideNext: false,
+          tieNext: false, bends: [], slide: false, glideNext: false,
         };
         if (beat.notes.length) {
-          let pitches = beat.notes.map((n) => n.midi);
+          let entries: { pitch: number; bend: GpNote['bend'] | null }[];
           if (drums) {
-            const mapped = pitches.map((p) => (drumName(p) ? p : null));
+            const mapped = beat.notes.map((n) => (drumName(n.midi) ? n.midi : null));
             drumsDropped += mapped.filter((p) => p === null).length;
-            pitches = mapped.filter((p): p is number => p !== null);
+            entries = mapped
+              .filter((p): p is number => p !== null)
+              .map((pitch) => ({ pitch, bend: null }));
           } else {
-            pitches = pitches.map((p) => p + shift);
+            entries = beat.notes.map((n) => ({ pitch: n.midi + shift, bend: n.bend }));
           }
-          if (!drums && beat.notes.length > 1) {
-            chordBends += beat.notes.filter((n) => n.bend !== null).length;
-          }
-          if (pitches.length) {
+          if (entries.length) {
+            // Sort voices low to high. A fold or a unison that lands two voices on one pitch keeps
+            // the first note's bend and drops the others' silently.
+            entries = [...entries].sort((a, b) => a.pitch - b.pitch);
+            const voices: { pitch: number; bend: GpNote['bend'] | null }[] = [];
+            for (const entry of entries) {
+              if (voices.length && voices[voices.length - 1].pitch === entry.pitch) continue;
+              voices.push(entry);
+            }
             const n0 = beat.notes[0];
             let velocity = DYNAMICS[beat.dynamic] ?? 88;
             if (beat.notes.some((n) => n.accent)) velocity += 15;
@@ -227,11 +233,11 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
             if (beat.notes.every((n) => n.dead)) velocity -= 20;
             Object.assign(event, {
               rest: false,
-              pitches: [...new Set(pitches)].sort((a, b) => a - b),
+              pitches: voices.map((voice) => voice.pitch),
               velocity: clamp(Math.round(velocity), 1, 127),
               staccato: beat.notes.some((n) => n.palmMute || n.dead),
               tieFrom: !drums && beat.notes.every((n) => n.tieDestination),
-              bend: !drums && beat.notes.length === 1 ? n0.bend : null,
+              bends: voices.map((voice) => voice.bend),
               slide: !drums && beat.notes.length === 1 && (n0.slide & 3) !== 0,
             });
           }
@@ -257,7 +263,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
         last = start;
       }
       if (kept.length === 0 || kept[0].start > 0) {
-        kept.unshift({ start: 0, rest: true, pitches: [], velocity: 100, staccato: false, tieFrom: false, tieNext: false, bend: null, slide: false, glideNext: false });
+        kept.unshift({ start: 0, rest: true, pitches: [], velocity: 100, staccato: false, tieFrom: false, tieNext: false, bends: [], slide: false, glideNext: false });
       }
       events.length = 0;
       events.push(...kept);
@@ -277,15 +283,13 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       const lastEnd = events[last].start + durations[b][last];
       if (!events[last].rest && written > events[last].start + MIN_TICKS - 1 && lastEnd - written >= MIN_TICKS) {
         durations[b][last] = written - events[last].start;
-        events.push({ start: written, rest: true, pitches: [], velocity: 100, staccato: false, tieFrom: false, tieNext: false, bend: null, slide: false, glideNext: false });
+        events.push({ start: written, rest: true, pitches: [], velocity: 100, staccato: false, tieFrom: false, tieNext: false, bends: [], slide: false, glideNext: false });
         durations[b].push(lastEnd - written);
       }
     });
 
     const flat = bars.flat();
     const flatDurations = durations.flat();
-    const flatBars: number[] = [];
-    bars.forEach((events, b) => events.forEach(() => flatBars.push(b)));
     if (flat.every((e) => e.rest)) continue;
 
     // Role and range: the bass plays as bass, the first melodic part that fits the lead range as
@@ -305,22 +309,29 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       } else if (hi <= ROLE_RANGES.chords[1]) role = 'chords';
       else role = 'arp';
       const [rlo, rhi] = ROLE_RANGES[role as PitchedRole];
-      flat.forEach((e, i) => {
+      flat.forEach((e, index) => {
         if (e.rest) return;
-        e.pitches = [...new Set(e.pitches.map((p) => {
-          let q = p;
+        const foldedVoices: { pitch: number; bend: GpNote['bend'] | null }[] = [];
+        e.pitches.forEach((pitch, voice) => {
+          let q = pitch;
           while (q < rlo) q += 12;
           while (q > rhi) q -= 12;
-          if (q !== p) folded += 1;
-          return q;
-        }))].sort((a, b) => a - b);
-        if (e.bend && e.pitches.length === 1) {
-          const bpm = tempoAt(order[flatBars[i]]);
-          const steps = bendSteps(e.bend.points, flatDurations[i], (bpm / 60) * 960);
-          const top = e.pitches[0] + Math.max(...steps.map((step) => step.semis));
-          const bottom = e.pitches[0] + Math.min(...steps.map((step) => step.semis));
-          if (top > rhi || bottom < rlo) e.bend = null;
-        }
+          if (q !== pitch) folded += 1;
+          if (foldedVoices.some((candidate) => candidate.pitch === q)) return;
+          foldedVoices.push({ pitch: q, bend: e.bends[voice] });
+        });
+        foldedVoices.sort((a, b) => a.pitch - b.pitch);
+        e.pitches = foldedVoices.map((voice) => voice.pitch);
+        e.bends = foldedVoices.map((voice) => voice.bend);
+        // A bend that leaves the role's range is dropped, but its note still plays.
+        e.bends = e.bends.map((bend, voice) => {
+          if (!bend) return null;
+          const { start, spans } = bendSpans([bend.points], flatDurations[index]);
+          const values = [start[0], ...spans.map((span) => span.semis[0])];
+          const top = e.pitches[voice] + Math.max(...values);
+          const bottom = e.pitches[voice] + Math.min(...values);
+          return top > rhi || bottom < rlo ? null : bend;
+        });
       });
     }
 
@@ -335,54 +346,53 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       for (let i = 0; i + 1 < events.length; i += 1) {
         const e = events[i];
         const next = events[i + 1];
-        if (e.slide && !e.tieNext && !e.bend && !next.rest && e.pitches.length === 1 && next.pitches.length === 1
+        if (e.slide && !e.tieNext && !e.bends.some((bend) => bend !== null) && !next.rest && e.pitches.length === 1 && next.pitches.length === 1
           && next.pitches[0] !== e.pitches[0]) e.glideNext = true;
       }
     }
 
-    interface ChainSpan { pitch: number; ticks: number }
-    const spanByEvent = new Map<Event, ChainSpan[] | null>();
+    interface Chain {
+      start: number[];
+      spans: BendSpan[];
+    }
+    const chainByEvent = new Map<Event, Chain | null>();
+    const flatIndex = new Map<Event, number>();
+    const hasCents = (values: number[]) =>
+      values.some((value) => Math.abs(value - Math.round(value)) > 1e-9);
     for (let i = 0; i < flat.length; i += 1) {
       const e = flat[i];
       const d = flatDurations[i];
-      if (e.rest) {
-        spanByEvent.set(e, []);
+      flatIndex.set(e, i);
+      if (e.rest || drums) {
+        chainByEvent.set(e, null);
         continue;
       }
-      if (drums || e.pitches.length !== 1) {
-        spanByEvent.set(e, null);
-        continue;
-      }
-      let spans: ChainSpan[] = [];
-      if (e.bend) {
-        const bpm = tempoAt(order[flatBars[i]]);
-        const steps = bendSteps(e.bend.points, d, (bpm / 60) * 960);
-        for (let j = 0; j < steps.length; j += 1) {
-          const start = steps[j].at;
-          const end = j + 1 < steps.length ? steps[j + 1].at : d;
-          if (end <= start) continue;
-          spans.push({ pitch: e.pitches[0] + steps[j].semis, ticks: end - start });
+      const tied = e.tieFrom && i > 0 && flat[i - 1].tieNext;
+      const anyBend = e.bends.some((bend) => bend !== null);
+      let chain: Chain;
+      if (tied && !anyBend) {
+        // A tie destination with no bend keeps the values its origin ended on.
+        const prev = chainByEvent.get(flat[i - 1]);
+        const held = prev?.spans.at(-1)?.semis ?? e.pitches.map(() => 0);
+        chain = { start: held.slice(), spans: [{ ticks: d, semis: held.slice(), glide: false }] };
+      } else {
+        const result = bendSpans(e.bends.map((bend) => (bend ? bend.points : null)), d);
+        chain = { start: result.start, spans: result.spans };
+        // Cents are not allowed on a note's first token, so a note that starts bent by a
+        // fraction of a semitone starts at the nearest whole tone and steps to its exact value.
+        if (!tied && anyBend && hasCents(chain.start) && chain.spans[0].ticks >= 2 * MIN_TICKS) {
+          const first = chain.spans[0];
+          chain = {
+            start: chain.start,
+            spans: [
+              { ticks: MIN_TICKS, semis: chain.start.map((value) => Math.round(value)), glide: false },
+              { ticks: first.ticks - MIN_TICKS, semis: chain.start.slice(), glide: false },
+              ...chain.spans.slice(1),
+            ],
+          };
         }
-        // A last step too short to spell joins the step before it.
-        while (spans.length > 1 && spans[spans.length - 1].ticks < MIN_TICKS) {
-          const last = spans.pop()!;
-          spans[spans.length - 1].ticks += last.ticks;
-        }
       }
-      if (spans.length === 0) {
-        // A tie destination with no bend of its own holds the pitch its tie origin ended on.
-        const held = e.tieFrom && i > 0 && flat[i - 1].tieNext
-          ? spanByEvent.get(flat[i - 1])?.at(-1)?.pitch
-          : undefined;
-        spans = [{ pitch: held ?? e.pitches[0], ticks: d }];
-      }
-      spanByEvent.set(e, spans);
-    }
-    const nextSpanPitch = new Map<Event, number>();
-    for (let i = 0; i + 1 < flat.length; i += 1) {
-      if (!flat[i].tieNext) continue;
-      const next = spanByEvent.get(flat[i + 1]);
-      if (next?.length) nextSpanPitch.set(flat[i], next[0].pitch);
+      chainByEvent.set(e, chain);
     }
 
     usedIds.add(id);
@@ -393,6 +403,21 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       const unique = [...new Set(names)];
       return unique.length === 1 ? unique[0] : `[${unique.join(' ')}]`;
     };
+    const tokenTicks = (token: string): number => {
+      for (const [ticks, text] of DURATIONS) if (text === token) return ticks;
+      throw new Error(`unknown duration token ${token}`);
+    };
+    const pitchName = (value: number, cents: boolean): string => {
+      if (!cents) return midiName(Math.round(value));
+      const n = Math.round(value);
+      const c = Math.round((value - n) * 100);
+      if (c === 0) return midiName(n);
+      return `${midiName(n)}${c > 0 ? '+' : ''}${c}c`;
+    };
+    const chordName = (values: number[], cents: boolean): string =>
+      `[${[...values].sort((a, b) => a - b).map((value) => pitchName(value, cents)).join(' ')}]`;
+    const sameValues = (a: number[], b: number[] | undefined): boolean =>
+      b !== undefined && a.length === b.length && a.every((value, i) => value === b[i]);
     const barTexts = bars.map((events, b) => {
       const tokens: string[] = [];
       events.forEach((e, i) => {
@@ -405,35 +430,67 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
           tokens.push(`v=${e.velocity}`);
           velocity = e.velocity;
         }
-        if (drums || e.pitches.length > 1) {
+        if (drums) {
           const toks = spell(d);
           toks.forEach((t, k) => {
             const lastToken = k === toks.length - 1;
             const staccato = e.staccato && toks.length === 1 && !e.tieNext ? "'" : '';
-            const end = drums ? '' : !lastToken ? '~' : e.tieNext ? '~' : e.glideNext ? '^' : '';
+            const end = !lastToken ? '~' : e.tieNext ? '~' : '';
             tokens.push(`${name(e.pitches)}${t}${staccato}${end}`);
           });
           return;
         }
-        // A single note is a chain of spans: one per bend step, or the held or written pitch.
-        const spans = spanByEvent.get(e) ?? [{ pitch: e.pitches[0], ticks: d }];
-        spans.forEach((span, j) => {
+        const chain = chainByEvent.get(e);
+        if (!chain) {
+          for (const t of spell(d)) tokens.push(`${name(e.pitches)}${t}`);
+          return;
+        }
+        const anyBend = e.bends.some((bend) => bend !== null);
+        const isChord = e.pitches.length > 1;
+        // Plain chords keep the old spelling: one name per pitch, no repeats.
+        const plainChord = isChord && !anyBend
+          && chain.spans.every((span) => span.semis.every((value) => value === 0));
+        const index = flatIndex.get(e) ?? 0;
+        const tiedFrom = e.tieFrom && index > 0 && flat[index - 1].tieNext;
+        const nextStart = e.tieNext ? chainByEvent.get(flat[index + 1])?.start : undefined;
+        let from = chain.start;
+        chain.spans.forEach((span, j) => {
           const toks = spell(span.ticks);
-          let nextPitch: number | undefined;
-          if (j + 1 < spans.length) nextPitch = spans[j + 1].pitch;
-          else if (e.tieNext) nextPitch = nextSpanPitch.get(e);
+          let done = 0;
           toks.forEach((t, k) => {
-            const lastToken = k === toks.length - 1;
-            const staccato = e.staccato && spans.length === 1 && toks.length === 1 && !e.tieNext
+            done += tokenTicks(t);
+            let semis = span.semis;
+            if (span.glide && span.ticks > 0) {
+              const share = done / span.ticks;
+              semis = span.semis.map((end, voice) =>
+                Math.round((from[voice] + (end - from[voice]) * share) * 100) / 100);
+            }
+            const values = e.pitches.map((base, voice) => base + semis[voice]);
+            const firstToken = j === 0 && k === 0;
+            const allowCents = !firstToken || tiedFrom;
+            let note: string;
+            if (!isChord) note = pitchName(values[0], allowCents);
+            else if (plainChord) note = name(e.pitches);
+            else note = chordName(values, allowCents);
+            const staccato = e.staccato && chain.spans.length === 1 && toks.length === 1 && !e.tieNext
               ? "'"
               : '';
             let end = '';
-            if (!lastToken) end = '~';
-            else if (j + 1 < spans.length) end = nextPitch === span.pitch ? '~' : '^';
-            else if (e.tieNext) end = nextPitch === undefined || nextPitch === span.pitch ? '~' : '^';
-            else if (e.glideNext) end = '^';
-            tokens.push(`${midiName(span.pitch)}${t}${staccato}${end}`);
+            if (k < toks.length - 1) {
+              end = span.glide ? '^^' : '~';
+            } else if (j + 1 < chain.spans.length) {
+              const nextSpan = chain.spans[j + 1];
+              if (nextSpan.glide) end = '^^';
+              else if (sameValues(span.semis, nextSpan.semis)) end = '~';
+              else end = '^';
+            } else if (e.tieNext) {
+              end = sameValues(span.semis, nextStart) ? '~' : '^';
+            } else if (e.glideNext) {
+              end = '^';
+            }
+            tokens.push(`${note}${t}${staccato}${end}`);
           });
+          from = span.semis;
         });
       });
       return tokens.join(' ');
@@ -502,7 +559,6 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
   ];
 
   if (graceSkipped) warnings.push(`${graceSkipped} grace note${graceSkipped === 1 ? ' is' : 's are'} not played.`);
-  if (chordBends) warnings.push(`${chordBends} bend${chordBends === 1 ? ' on chords is' : 's on chords are'} not played.`);
   if (drumsDropped) warnings.push(`${drumsDropped} drum hit${drumsDropped === 1 ? ' has' : 's have'} no matching Toneweft drum and ${drumsDropped === 1 ? 'is' : 'are'} not played.`);
   if (folded) warnings.push(`${folded} note${folded === 1 ? ' was' : 's were'} moved by an octave to fit the instrument's range.`);
   if (overflow) warnings.push(`${overflow} bar${overflow === 1 ? ' has' : 's have'} more notes than fit; the extra ones are cut.`);
