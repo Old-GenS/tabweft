@@ -12,6 +12,7 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
 
 - What it does and how the pieces fit: [README.md](README.md)
 - The Guitar Pro 7/8 file layout as Tabweft reads it: [docs/gpif.md](docs/gpif.md)
+- The Guitar Pro 3-5 file layout as Tabweft reads it: [docs/gp5.md](docs/gp5.md)
 - The song format it writes: Toneweft's `docs/song-format.md` (in `node_modules/toneweft/docs/`)
 
 ## Rules
@@ -27,15 +28,16 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
   is picked up by moving the pin.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.
-- A new reader (GP5, GP6) fills the same model; the converter should not need to know which format
-  a score came from.
+- Every reader (GP7/8, GP3-5, later GP6) fills the same model; the converter should not need to
+  know which format a score came from.
 - The Guitar Pro format is not published. When reading something new, learn the layout from real
   files and open-source readers (alphaTab, TuxGuitar, PyGuitarPro), write our own code, and note
-  what was learned in `docs/gpif.md`. alphaTab is MPL-2.0: read it, don't copy it.
+  what was learned in `docs/gpif.md` (GP6/7/8) or `docs/gp5.md` (GP3-5). alphaTab is MPL-2.0:
+  read it, don't copy it.
 - Don't commit other people's Guitar Pro files, including open-source projects' test files. Test
-  against them locally with `npm run check:gp`. The committed example and fixture,
-  `public/demo.gp`, is built from scratch by `tools/make-demo.ts`; change that script, not the
-  file.
+  against them locally with `npm run check:gp`. The committed example and fixtures,
+  `public/demo.gp` and `public/demo.gp5`, are built from scratch by `tools/make-demo.ts`; change
+  that script, not the files.
 - Files a user opens stay in their browser. Nothing is uploaded or stored.
 - Before committing: `npm test`, `npm run typecheck`, `npm run build`, and for page or converter
   changes `npm run check:browser`. Unit tests can't hear the result: for converter changes, also

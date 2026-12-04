@@ -1,7 +1,9 @@
 # Guitar Pro 7/8 files, as Tabweft reads them
 
 Arobas does not publish the format. This is what Tabweft relies on, learned from real files and
-from alphaTab's `GpifParser` and TuxGuitar. `src/gp/gpif.ts` implements it.
+from [alphaTab](https://github.com/CoderLine/alphaTab)'s `GpifParser` and
+[TuxGuitar](https://github.com/helge17/tuxguitar) (see the README's Credits). `src/gp/gpif.ts`
+implements it.
 
 ## Container
 
@@ -10,8 +12,8 @@ XML. Other entries (`BinaryStylesheet`, `LayoutConfiguration`, `PartConfiguratio
 `Preferences.json`, `VERSION`, sometimes audio) are layout and playback settings Tabweft ignores.
 
 Guitar Pro 6 (`.gpx`) files start with `BCFZ` or `BCFS`: the same GPIF score inside Arobas's own
-compressed container. Guitar Pro 3-5 files start with a length byte and `FICHIER GUITAR PRO`, a
-different binary format. Tabweft recognises both and does not read them yet.
+compressed container. Tabweft recognises them and does not read them yet. Guitar Pro 3-5 files are
+a different binary format, described in [gp5.md](gp5.md).
 
 ## Score layout
 

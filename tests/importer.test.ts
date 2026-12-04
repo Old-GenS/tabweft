@@ -7,7 +7,7 @@ import { drumName, patchFor } from '../src/convert/instruments.ts';
 import { playOrder } from '../src/convert/repeats.ts';
 import type { GpMasterBar } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
-import { detectFormat, readGuitarPro } from '../src/index.ts';
+import { detectFormat, gp5Version, readGp5, readGuitarPro } from '../src/index.ts';
 
 const demo = new Uint8Array(readFileSync(new URL('../public/demo.gp', import.meta.url)));
 
@@ -117,5 +117,49 @@ describe('demo.gp', () => {
     expect(result.text).toContain('tempo: 50');
     expect(result.text).toContain('@bar 9 tempo=44');
     expect(result.text).toMatch(/track drums role=drums inst=bank:studio-kit vol=0\n/);
+  });
+});
+
+describe('Guitar Pro 3-5', () => {
+  const demo5 = new Uint8Array(readFileSync(new URL('../public/demo.gp5', import.meta.url)));
+  const header = (version: string) => {
+    const bytes = new Uint8Array(31);
+    const text = `FICHIER GUITAR PRO v${version}`;
+    bytes[0] = text.length;
+    bytes.set(new TextEncoder().encode(text), 1);
+    return bytes;
+  };
+
+  it('reads the version from the header', () => {
+    expect(gp5Version(header('3.00'))).toBe(300);
+    expect(gp5Version(header('4.06'))).toBe(406);
+    expect(gp5Version(header('5.10'))).toBe(510);
+    expect(gp5Version(demo)).toBeNull();
+    expect(detectFormat(demo5)).toBe('gp3-5');
+  });
+
+  it('reads demo.gp5 to the same song as demo.gp', async () => {
+    const options = { fileName: 'demo' };
+    const fromGp5 = convert(await readGuitarPro(demo5), options);
+    const fromGp7 = convert(await readGuitarPro(demo), options);
+    expect(fromGp5.text).toBe(fromGp7.text);
+    expect(fromGp5.warnings).toEqual([]);
+  });
+
+  it('reads the score details GP5 stores its own way', async () => {
+    const score = await readGuitarPro(demo5);
+    // Tunings are stored highest string first; the model keeps the lowest first.
+    expect(score.tracks[0].staves[0].tuning).toEqual([40, 45, 50, 55, 59, 64]);
+    expect(score.tracks[2].drums).toBe(true);
+    expect(score.masterBars[3]).toMatchObject({ repeatCount: 2, alternateEndings: 1 });
+    expect(score.masterBars[0]).toMatchObject({ repeatStart: true, section: 'A Riff', accidentals: 1, minor: true });
+    // The tie's second note takes its fret from the note it continues, and marks that note.
+    const bar4 = score.tracks[0].staves[0].bars[3].voices[0];
+    expect(bar4[0].notes[0]).toMatchObject({ midi: 50, tieOrigin: true });
+    expect(bar4[1].notes[0]).toMatchObject({ midi: 50, tieDestination: true });
+  });
+
+  it('throws a readable error on a cut-off file', () => {
+    expect(() => readGp5(demo5.subarray(0, 600))).toThrow(/ends early/);
   });
 });
