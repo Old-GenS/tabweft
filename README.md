@@ -97,8 +97,8 @@ one). It runs muted and starts and stops its own server.
 
 ## Toneweft
 
-Toneweft is installed from GitHub at a pinned commit, like the games that use it. To move to a
-newer Toneweft, change the commit in `package.json`, run `npm install`, then `npm test`,
+Toneweft is installed from npm at an exact version. To move to a newer Toneweft, run
+`npm install --save-exact toneweft@<version>`, then `npm test`,
 `npm run check:balance -- public/demo.gp`, `npm run check:browser` and `npm run build`. Engine
 changes (a new guitar sound or technique) belong in Toneweft as general features, not here.
 

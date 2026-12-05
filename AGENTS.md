@@ -23,11 +23,11 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
   the Node tools can run it.
 - No runtime dependencies besides Toneweft. Read formats with our own code and the platform
   (`DecompressionStream`, `TextDecoder`), not a library.
-- Toneweft is pinned to a commit in `package.json`. Don't change Toneweft from this repo; an engine
-  feature Tabweft needs (a guitar technique, a sound) goes into Toneweft as a general feature and
-  is picked up by moving the pin.
-- Default track volumes come from Toneweft's `PATCH_LOUDNESS` table. After moving the Toneweft
-  pin, run `npm run check:balance -- public/demo.gp` and fix any flag in the role targets in
+- Toneweft comes from npm at an exact version in `package.json`. Don't change Toneweft from this
+  repo; an engine feature Tabweft needs (a guitar technique, a sound) goes into Toneweft as a
+  general feature, is published, and is picked up by moving to that version.
+- Default track volumes come from Toneweft's `PATCH_LOUDNESS` table. After moving to a new Toneweft
+  version, run `npm run check:balance -- public/demo.gp` and fix any flag in the role targets in
   `src/convert/toSong.ts`.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.

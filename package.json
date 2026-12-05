@@ -20,7 +20,7 @@
     "check:balance": "node tools/check-balance.mjs"
   },
   "dependencies": {
-    "toneweft": "github:Old-GenS/toneweft#8751bf00643215169c213e0aa41c80490a5b4a26"
+    "toneweft": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "24.19.2",
