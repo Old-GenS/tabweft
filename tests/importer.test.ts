@@ -14,6 +14,7 @@ import { detectFormat, gp5Version, readGp5, readGuitarPro, readGpxFiles } from '
 
 const demo = new Uint8Array(readFileSync(new URL('../public/demo.gp', import.meta.url)));
 const demoGpx = new Uint8Array(readFileSync(new URL('../public/demo.gpx', import.meta.url)));
+const demoGp5 = new Uint8Array(readFileSync(new URL('../public/demo.gp5', import.meta.url)));
 
 describe('xml', () => {
   it('reads elements, attributes, CDATA, entities and self-closing tags', () => {
@@ -164,6 +165,28 @@ describe('demo.gp', () => {
     const line = half.text.split('\n').find((text) => text.startsWith('track clean-guitar '))!;
     const written = Number(/vol=([0-9.]+)/.exec(line)?.[1]);
     expect(written).toBe(Math.round(guitar.defaultVol * 0.5 * 100) / 100);
+  });
+});
+
+describe('written rhythm', () => {
+  const rhythms = (score: GpScore) => score.tracks.flatMap((track) =>
+    track.staves.flatMap((staff) => staff.bars.flatMap((bar) =>
+      bar.voices.flatMap((voice) => voice.map((beat) => beat.rhythm)))));
+
+  it('reads note values, dots and tuplets from demo.gp', async () => {
+    const score = await readGuitarPro(demo);
+    const guitar = rhythms(score);
+    expect(guitar.some((rhythm) => rhythm.value === 4)).toBe(true);
+    expect(guitar.some((rhythm) =>
+      rhythm.tuplet?.num === 3 && rhythm.tuplet.den === 2)).toBe(true);
+  });
+
+  it('gives GP7, GP5 and GPX the same rhythms', async () => {
+    const [gp7, gp5, gp6] = await Promise.all([
+      readGuitarPro(demo), readGuitarPro(demoGp5), readGuitarPro(demoGpx),
+    ]);
+    expect(rhythms(gp5)).toEqual(rhythms(gp7));
+    expect(rhythms(gp6)).toEqual(rhythms(gp7));
   });
 });
 

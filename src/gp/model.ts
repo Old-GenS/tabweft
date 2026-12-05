@@ -64,6 +64,8 @@ export interface GpBar {
 export interface GpBeat {
   /** Length in ticks, 960 to a quarter note; may be fractional for tuplets such as 7:4. */
   ticks: number;
+  /** The written rhythm: note value (1 whole, 2 half, 4 quarter ... 128), dots, and tuplet. */
+  rhythm: { value: number; dots: number; tuplet: { num: number; den: number } | null };
   /** A grace note: it takes no time of its own in the bar. */
   grace: boolean;
   /** Dynamic marking, `PPP` to `FFF`. */

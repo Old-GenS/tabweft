@@ -14,6 +14,12 @@ const NOTE_VALUES: Record<string, number> = {
   '128th': 30, '256th': 15,
 };
 
+// The written note value: 1 whole, 2 half, 4 quarter ... 256.
+const NOTE_VALUE_NUMBERS: Record<string, number> = {
+  Whole: 1, Half: 2, Quarter: 4, Eighth: 8, '16th': 16, '32nd': 32, '64th': 64,
+  '128th': 128, '256th': 256,
+};
+
 // A tempo's reference unit: 1 eighth, 2 quarter, 3 dotted quarter, 4 half, 5 dotted half.
 const TEMPO_REFERENCE = [1, 0.5, 1, 1.5, 2, 3];
 
@@ -180,15 +186,20 @@ export function parseGpif(xml: string): GpScore {
 
   function readBeat(beat: XmlElement, trackEl: XmlElement, track: GpTrack, staff: GpStaff): GpBeat {
     const rhythm = rhythms.get(child(beat, 'Rhythm')?.attrs.ref ?? '');
+    const value = NOTE_VALUE_NUMBERS[text(rhythm, 'NoteValue')] ?? 4;
     let ticks = NOTE_VALUES[text(rhythm, 'NoteValue')] ?? 960;
     const dots = int(child(rhythm, 'AugmentationDot')?.attrs.count ?? '0');
     if (dots === 1) ticks *= 1.5;
     else if (dots >= 2) ticks *= 1.75;
-    const tuplet = child(rhythm, 'PrimaryTuplet');
-    if (tuplet) {
-      const num = int(tuplet.attrs.num ?? '1', 1);
-      const den = int(tuplet.attrs.den ?? '1', 1);
-      if (num > 0 && den > 0) ticks = (ticks * den) / num;
+    const tupletEl = child(rhythm, 'PrimaryTuplet');
+    let tuplet: GpBeat['rhythm']['tuplet'] = null;
+    if (tupletEl) {
+      const num = int(tupletEl.attrs.num ?? '1', 1);
+      const den = int(tupletEl.attrs.den ?? '1', 1);
+      if (num > 0 && den > 0) {
+        ticks = (ticks * den) / num;
+        if (num !== 1 || den !== 1) tuplet = { num, den };
+      }
     }
     const noteList: GpNote[] = [];
     for (const noteId of ids(child(beat, 'Notes'))) {
@@ -198,6 +209,7 @@ export function parseGpif(xml: string): GpScore {
     }
     return {
       ticks,
+      rhythm: { value, dots, tuplet },
       grace: child(beat, 'GraceNotes') !== undefined,
       dynamic: text(beat, 'Dynamic') || 'MF',
       notes: noteList,

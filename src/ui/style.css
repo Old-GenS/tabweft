@@ -99,6 +99,17 @@ button.play { background: var(--accent); color: var(--accent-text); border-color
 .tab-fret-bg { fill: var(--surface); }
 .tab-fret { fill: var(--text); }
 .tab-label, .tab-string-name { fill: var(--muted); }
+.tab-bend-curve, .tab-bend-vertical, .tab-bend-arrow {
+  fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-linecap: round;
+}
+.tab-bend-hold { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.tab-rhythm-stem, .tab-rhythm-beam, .tab-rhythm-flag, .tab-rhythm-rest {
+  stroke: var(--text); stroke-width: 1.1; fill: none; stroke-linecap: round;
+}
+.tab-rhythm-beam { stroke-width: 2.5; }
+.tab-rhythm-dot, .tab-rhythm-rest-dot, .tab-rhythm-rest-block { fill: var(--text); }
+.tab-tuplet-bracket { stroke: var(--muted); stroke-width: 1; }
+.tab-tuplet-number { fill: var(--muted); }
 .tab-cursor-line { stroke: var(--accent); stroke-width: 2; }
 .tab-cursor-bar { fill: var(--accent); opacity: 0.08; }
 .tab-hit { cursor: pointer; }

@@ -3,7 +3,7 @@
 
 import {
   cursorAt, TAB_LEFT_MARGIN, TAB_STRING_SPACING,
-  type TabLayout, type TabLabel, type TabRow,
+  type TabBar, type TabBendShape, type TabLayout, type TabLabel, type TabRest, type TabRow,
 } from './tabLayout.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -47,6 +47,100 @@ function repeatLine(
     line(parent, x - 4, top, x - 4, bottom, 'tab-barline');
     circle(parent, x - 9, top + (bottom - top) / 3);
     circle(parent, x - 9, top + ((bottom - top) * 2) / 3);
+  }
+}
+
+function bendArrow(
+  parent: SVGElement,
+  x: number,
+  y: number,
+  direction: 'up' | 'down',
+): void {
+  const dy = direction === 'up' ? 5 : -5;
+  parent.append(svgEl('path', {
+    d: `M ${x - 3} ${y + dy} L ${x} ${y} L ${x + 3} ${y + dy}`,
+    class: 'tab-bend-arrow',
+  }));
+}
+
+function drawBends(parent: SVGElement, shape: TabBendShape): void {
+  if (shape.kind === 'curve') {
+    parent.append(svgEl('path', {
+      d: `M ${shape.x1} ${shape.y1} Q ${shape.cx} ${shape.cy} ${shape.x2} ${shape.y2}`,
+      class: 'tab-bend-curve',
+    }));
+    bendArrow(parent, shape.x2, shape.y2, shape.direction);
+  } else if (shape.kind === 'hold') {
+    line(parent, shape.x1, shape.y, shape.x2, shape.y, 'tab-bend-hold');
+  } else {
+    if (shape.vertical && shape.from !== undefined) {
+      line(parent, shape.x, shape.from, shape.x, shape.y, 'tab-bend-vertical');
+    }
+    bendArrow(parent, shape.x, shape.y, shape.direction);
+  }
+}
+
+function drawRest(parent: SVGElement, rest: TabRest): void {
+  const { x, y } = rest;
+  if (rest.kind === 'whole') {
+    line(parent, x - 5, y - 7, x + 5, y - 7, 'tab-rhythm-rest');
+    parent.append(svgEl('rect', {
+      x: x - 5, y: y - 7, width: 10, height: 5, class: 'tab-rhythm-rest-block',
+    }));
+  } else if (rest.kind === 'half') {
+    parent.append(svgEl('rect', {
+      x: x - 5, y: y - 1, width: 10, height: 5, class: 'tab-rhythm-rest-block',
+    }));
+    line(parent, x - 5, y - 1, x + 5, y - 1, 'tab-rhythm-rest');
+  } else if (rest.kind === 'quarter') {
+    parent.append(svgEl('path', {
+      d: `M ${x - 4} ${y + 6} L ${x + 4} ${y - 1} L ${x - 3} ${y - 1} L ${x + 5} ${y - 8}`,
+      class: 'tab-rhythm-rest',
+    }));
+  } else {
+    line(parent, x + 2, y - 8, x - 2, y + 8, 'tab-rhythm-rest');
+    for (let level = 1; level <= rest.beams; level += 1) {
+      parent.append(svgEl('circle', {
+        cx: x + 4, cy: y - 6 + (level - 1) * 4, r: 1.6, class: 'tab-rhythm-rest-dot',
+      }));
+    }
+  }
+}
+
+function drawRhythm(parent: SVGElement, bar: TabBar): void {
+  const rhythm = bar.rhythm;
+  for (const stem of rhythm.stems) {
+    line(parent, stem.x, stem.y1, stem.x, stem.y2, 'tab-rhythm-stem');
+  }
+  for (const beam of rhythm.beams) {
+    line(parent, beam.x1, beam.y, beam.x2, beam.y, 'tab-rhythm-beam');
+  }
+  for (const flag of rhythm.flags) {
+    const y = flag.y - (flag.level - 1) * 5;
+    line(parent, flag.x, y, flag.x + 5, y + 6, 'tab-rhythm-flag');
+  }
+  for (const dot of rhythm.dots) {
+    parent.append(svgEl('circle', {
+      cx: dot.x, cy: dot.y, r: 1.4, class: 'tab-rhythm-dot',
+    }));
+  }
+  for (const rest of rhythm.rests) drawRest(parent, rest);
+  for (const tuplet of rhythm.tuplets) {
+    if (tuplet.bracket) {
+      line(parent, tuplet.x1, tuplet.y - 9, tuplet.x2, tuplet.y - 9, 'tab-tuplet-bracket');
+      line(parent, tuplet.x1, tuplet.y - 9, tuplet.x1, tuplet.y - 13, 'tab-tuplet-bracket');
+      line(parent, tuplet.x2, tuplet.y - 9, tuplet.x2, tuplet.y - 13, 'tab-tuplet-bracket');
+    }
+    const text = svgEl('text', {
+      x: (tuplet.x1 + tuplet.x2) / 2,
+      y: tuplet.y + 3,
+      class: 'tab-tuplet-number',
+      'text-anchor': 'middle',
+      'font-size': 11,
+      'font-family': 'monospace',
+    });
+    text.textContent = String(tuplet.num);
+    parent.append(text);
   }
 }
 
@@ -102,6 +196,8 @@ function drawRow(layout: TabLayout, row: TabRow, index: number): SVGSVGElement {
   }
 
   for (const bar of row.bars) {
+    for (const bend of bar.bends) drawBends(svg, bend);
+    drawRhythm(svg, bar);
     for (const glyph of bar.glyphs) {
       const fontSize = glyph.small ? 11 : 14;
       const boxWidth = Math.max(10, glyph.text.length * (glyph.small ? 6.8 : 8.6) + 4);

@@ -15,6 +15,7 @@ const PREFIX = 'FICHIER GUITAR PRO v';
 
 // Beat duration byte: -2 whole, -1 half, 0 quarter, 1 eighth ... 4 sixty-fourth.
 const DURATION_TICKS: Record<number, number> = { [-2]: 3840, [-1]: 1920, 0: 960, 1: 480, 2: 240, 3: 120, 4: 60 };
+const DURATION_VALUES: Record<number, number> = { [-2]: 1, [-1]: 2, 0: 4, 1: 8, 2: 16, 3: 32, 4: 64 };
 
 // A tuplet's number of notes, and the number of normal notes they take the time of.
 const TUPLET_DEN: Record<number, number> = { 2: 3, 3: 2, 4: 6, 5: 4, 6: 4, 7: 4, 8: 12, 9: 8, 10: 8, 11: 8, 12: 8, 13: 8 };
@@ -254,12 +255,18 @@ export function readGp5(bytes: Uint8Array): GpScore {
     const flags = r.u8();
     // Status: 0 an empty placeholder beat, 2 a rest.
     const empty = (flags & 0x40) !== 0 && (r.u8() & 0x02) === 0;
-    let ticks = DURATION_TICKS[r.i8()] ?? 960;
-    if (flags & 0x01) ticks *= 1.5;
+    const duration = r.i8();
+    let ticks = DURATION_TICKS[duration] ?? 960;
+    const dots = flags & 0x01 ? 1 : 0;
+    if (dots) ticks *= 1.5;
+    let tuplet: GpBeat['rhythm']['tuplet'] = null;
     if (flags & 0x20) {
       const n = r.i32();
       const d = TUPLET_DEN[n];
-      if (d) ticks = (ticks * d) / n;
+      if (d) {
+        ticks = (ticks * d) / n;
+        tuplet = { num: n, den: d };
+      }
     }
     if (flags & 0x02) skipChord();
     if (flags & 0x04) r.intByteSizeString(); // beat text
@@ -268,7 +275,13 @@ export function readGp5(bytes: Uint8Array): GpScore {
       const tempo = readMixTable();
       if (tempo > 0) tempos.push({ bar: m, position: Math.min(1, position), bpm: tempo, linear: false });
     }
-    const beat: GpBeat = { ticks, grace: false, dynamic: 'F', notes: [] };
+    const beat: GpBeat = {
+      ticks,
+      rhythm: { value: DURATION_VALUES[duration] ?? 4, dots, tuplet },
+      grace: false,
+      dynamic: 'F',
+      notes: [],
+    };
     let grace: GpBeat | null = null;
     const stringFlags = r.u8();
     // Bit 6 is the highest string, bit 0 the seventh from the top.
@@ -280,7 +293,13 @@ export function readGp5(bytes: Uint8Array): GpScore {
       if (read.dynamic) beat.dynamic = read.dynamic;
       if (read.note && s < state.strings) beat.notes.push(read.note);
       if (read.grace && s < state.strings) {
-        grace ??= { ticks: 120, grace: true, dynamic: read.grace.dynamic, notes: [] };
+        grace ??= {
+          ticks: 120,
+          rhythm: { value: DURATION_VALUES[read.grace.duration] ?? 8, dots: 0, tuplet: null },
+          grace: true,
+          dynamic: read.grace.dynamic,
+          notes: [],
+        };
         grace.notes.push(read.grace.note);
       }
     }
@@ -295,7 +314,8 @@ export function readGp5(bytes: Uint8Array): GpScore {
   }
 
   function readNote(state: TrackState, v: number, s: number): {
-    note: GpNote | null; dynamic: string | null; grace: { note: GpNote; dynamic: string } | null;
+    note: GpNote | null; dynamic: string | null;
+    grace: { note: GpNote; dynamic: string; duration: number } | null;
   } | null {
     const flags = r.u8();
     let type = 0;
@@ -315,7 +335,7 @@ export function readGp5(bytes: Uint8Array): GpScore {
       slide: 0, hammer: false, dead: type === 3, palmMute: false,
       ghost: (flags & 0x04) !== 0, accent: (flags & 0x42) !== 0,
     };
-    let grace: { note: GpNote; dynamic: string } | null = null;
+    let grace: { note: GpNote; dynamic: string; duration: number } | null = null;
     if (flags & 0x08) grace = readNoteEffects(state, note);
     if (fret === null) return { note: null, dynamic, grace };
 
@@ -358,20 +378,23 @@ export function readGp5(bytes: Uint8Array): GpScore {
     return open + state.track.staves[0].capo + fret;
   }
 
-  function readNoteEffects(state: TrackState, note: GpNote): { note: GpNote; dynamic: string } | null {
+  function readNoteEffects(state: TrackState, note: GpNote): {
+    note: GpNote; dynamic: string; duration: number;
+  } | null {
     const flags = r.u8();
     const flags2 = gp4 ? r.u8() : 0;
     if (flags & 0x01) note.bend = readBend();
-    let grace: { note: GpNote; dynamic: string } | null = null;
+    let grace: { note: GpNote; dynamic: string; duration: number } | null = null;
     if (flags & 0x10) {
       // A grace note before the beat: fret, dynamic, transition, duration, and in GP5 flags.
       const fret = r.i8();
       const dynamic = DYNAMICS[r.i8()] ?? 'F';
       const transition = r.i8();
-      r.u8();
+      const duration = r.i8();
       const graceFlags = gp5 ? r.u8() : 0;
       grace = {
         dynamic,
+        duration,
         note: {
           midi: state.track.drums ? fret : Math.max(0, fret), string: null, fret: null,
           tieOrigin: false, tieDestination: false,

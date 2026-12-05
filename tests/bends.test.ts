@@ -112,6 +112,7 @@ const note = (
 
 const beat = (ticks: number, notes: GpNote[]): GpBeat => ({
   ticks,
+  rhythm: { value: 4, dots: 0, tuplet: null },
   grace: false,
   dynamic: 'MF',
   notes,

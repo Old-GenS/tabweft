@@ -95,6 +95,7 @@ flags                     byte
 0x40 status               byte: 0 an empty placeholder beat, 2 a rest
 duration                  sbyte: -2 whole, -1 half, 0 quarter ... 4 sixty-fourth; flag 0x01 dots it
 0x20 tuplet               int: the number of notes (3 means 3 in the time of 2, 5-7 in 4, 9-13 in 8)
+                            Tabweft keeps the duration, dot and tuplet as the beat's written rhythm.
 0x02 chord diagram        [5+] 107 bytes; [3-4] a format byte, then 106 (GP4) or 124 (GP3) bytes,
                           or for format 0: int-byte name, int first fret, and 6 ([4.06] 7) int frets
                           when the first fret is above 0

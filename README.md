@@ -16,9 +16,9 @@ Live: https://old-gens.github.io/tabweft/
   instruments), a speed control from 25% to 150%, a seek bar showing the bar and section, and a bar
   loop. Volume, mute and sound choices are remembered in the browser for each file.
 - Draws the chosen fretted track as tablature, nearly the full window width and tall enough to show
-  the coming bars: string lines and fret numbers, bar numbers, sections, time signatures, repeats
-  and endings, with a cursor that follows playback and keeps the current row near the top. Click a
-  bar to seek there.
+  the coming bars: string lines and fret numbers, bends as arrows, note rhythms with stems, beams
+  and tuplets, bar numbers, sections, time signatures, repeats and endings, with a cursor that
+  follows playback and keeps the current row near the top. Click a bar to seek there.
 - Shows the converted Toneweft song text and saves it as a `.song` file.
 
 ### What carries over

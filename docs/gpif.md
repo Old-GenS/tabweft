@@ -47,6 +47,8 @@ Rhythms/Rhythm id      <NoteValue>, <AugmentationDot count>, <PrimaryTuplet num 
   `<Letter>` and `<Text>`, and `<Key>` has `<AccidentalCount>` and `<Mode>`.
 - `<SimileMark>` on a bar: `Simple` repeats the previous bar; `FirstOfDouble`/`SecondOfDouble`
   repeat the bar two back.
+- A beat's written rhythm is `<Rhythm>`: `<NoteValue>` (Whole through 256th, so 1 to 256),
+  `<AugmentationDot count>` and `<PrimaryTuplet num den>`. Tabweft keeps those for the tab view.
 
 ## Tracks
 

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readGuitarPro } from '../src/index.ts';
-import { cursorAt, layoutTab, tabStaves, type TabBar, type TabLayout } from '../src/ui/tabLayout.ts';
+import type { GpBeat, GpMasterBar, GpNote, GpScore } from '../src/gp/model.ts';
+import {
+  cursorAt, layoutTab, tabStaves, type TabBar, type TabGlyph, type TabLayout,
+} from '../src/ui/tabLayout.ts';
 
 const demo = new Uint8Array(readFileSync(new URL('../public/demo.gp', import.meta.url)));
 const score = await readGuitarPro(demo);
@@ -13,16 +16,103 @@ const bar = (of: TabLayout, master: number): TabBar => {
   return found;
 };
 
+const glyphWidth = (glyph: TabGlyph): number => Math.max(
+  10, glyph.text.length * (glyph.small ? 6.8 : 8.6) + 4,
+);
+
+/** Fails when two fret boxes in a bar collide; boxes on different strings are 16 px apart. */
+function expectNoOverlap(of: TabLayout): void {
+  for (const row of of.rows) {
+    for (const item of row.bars) {
+      const { glyphs } = item;
+      for (let i = 0; i < glyphs.length; i += 1) {
+        for (let j = i + 1; j < glyphs.length; j += 1) {
+          const a = glyphs[i];
+          const b = glyphs[j];
+          if (Math.abs(a.y - b.y) >= 15) continue;
+          const gap = Math.abs(a.x - b.x) - (glyphWidth(a) + glyphWidth(b)) / 2;
+          expect(gap, `${a.text} and ${b.text} in bar ${item.master + 1}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  }
+}
+
+const note = (fret: number, string: number, extra: Partial<GpNote> = {}): GpNote => ({
+  midi: 40 + fret,
+  string,
+  fret,
+  tieOrigin: false,
+  tieDestination: false,
+  bend: null,
+  slide: 0,
+  hammer: false,
+  dead: false,
+  palmMute: false,
+  ghost: false,
+  accent: false,
+  ...extra,
+});
+
+const beat = (
+  ticks: number,
+  value: number,
+  notes: GpNote[],
+  extra: Partial<GpBeat> = {},
+): GpBeat => ({
+  ticks,
+  rhythm: { value, dots: 0, tuplet: null },
+  grace: false,
+  dynamic: 'MF',
+  notes,
+  ...extra,
+});
+
+const masterBar = (num = 4, den = 4): GpMasterBar => ({
+  num,
+  den,
+  repeatStart: false,
+  repeatCount: 0,
+  alternateEndings: 0,
+  section: '',
+  accidentals: 0,
+  minor: false,
+});
+
+const rhythmScore = (bars: GpBeat[][], num = 4, den = 4): GpScore => ({
+  title: '',
+  artist: '',
+  album: '',
+  music: '',
+  tempos: [],
+  anacrusis: false,
+  masterBars: bars.map(() => masterBar(num, den)),
+  tracks: [{
+    name: 'Test',
+    type: 'electricGuitar',
+    program: 27,
+    drums: false,
+    staves: [{
+      tuning: [40, 45, 50, 55, 59, 64],
+      capo: 0,
+      bars: bars.map((voices) => ({ voices: [voices] })),
+    }],
+  }],
+});
+
 describe('tab layout', () => {
   it('lists the fretted staves and skips drums', () => {
     expect(tabStaves(score).map((staff) => staff.label)).toEqual(['Clean Guitar', 'Bass']);
   });
 
   it('keeps every stretched row inside the width', () => {
-    for (const row of layout.rows) {
-      for (const item of row.bars) {
-        expect(item.x).toBeGreaterThanOrEqual(28);
-        expect(item.x + item.width).toBeLessThanOrEqual(700.5);
+    for (const width of [700, 320]) {
+      const narrow = layoutTab(score, 0, 0, width);
+      for (const row of narrow.rows) {
+        for (const item of row.bars) {
+          expect(item.x).toBeGreaterThanOrEqual(28);
+          expect(item.x + item.width).toBeLessThanOrEqual(width + 0.5);
+        }
       }
     }
   });
@@ -43,14 +133,33 @@ describe('tab layout', () => {
     expect(bar(layout, 3).glyphs.some((glyph) => glyph.text === '(0)')).toBe(true);
   });
 
-  it('labels the bend and palm mutes, and marks the repeat start', () => {
+  it('draws full bends as curves and a release with a down arrow', () => {
     expect(bar(layout, 1).labels.some((label) => label.kind === 'bend' && label.text === 'full'))
       .toBe(true);
-    expect(bar(layout, 5).labels.filter((label) => label.kind === 'bend').map((label) => label.text))
-      .toEqual(['full', 'full rel']);
+    const sixth = bar(layout, 5);
+    expect(sixth.labels.filter((label) => label.kind === 'bend').map((label) => label.text))
+      .toEqual(['full', 'full']);
+    expect(sixth.bends.some((shape) => shape.kind === 'curve' && shape.direction === 'up'))
+      .toBe(true);
+    expect(sixth.bends.some((shape) => shape.kind === 'curve' && shape.direction === 'down'))
+      .toBe(true);
+    expect(sixth.bends.some((shape) => shape.kind === 'arrow' && shape.direction === 'down'))
+      .toBe(true);
     expect(bar(layout, 0).labels.some((label) => label.kind === 'pm' && label.text === 'PM'))
       .toBe(true);
     expect(bar(layout, 0).line.start).toBe('|:');
+  });
+
+  it('keeps bend labels off the bar-number line', () => {
+    for (const row of layout.rows) {
+      for (const item of row.bars) {
+        const barLabels = item.labels.filter((label) => label.kind === 'bar');
+        const bendLabels = item.labels.filter((label) => label.kind === 'bend');
+        for (const bend of bendLabels) {
+          for (const number of barLabels) expect(bend.y).not.toBe(number.y);
+        }
+      }
+    }
   });
 
   it('marks the repeat end and its first ending', () => {
@@ -58,6 +167,12 @@ describe('tab layout', () => {
     expect(fourth.line.end).toBe(':|');
     expect(fourth.labels.some((label) => label.kind === 'ending' && label.text === '1.'))
       .toBe(true);
+  });
+
+  it('puts the first glyph right of the repeat dots', () => {
+    const first = bar(layout, 0);
+    const leftmost = Math.min(...first.glyphs.map((glyph) => glyph.x - glyphWidth(glyph) / 2));
+    expect(leftmost).toBeGreaterThan(first.x + 9);
   });
 
   it('puts the cursor on beats and inside the bar at its end', () => {
@@ -71,5 +186,87 @@ describe('tab layout', () => {
 
   it('needs more rows at a narrow width', () => {
     expect(layoutTab(score, 0, 0, 320).rows.length).toBeGreaterThan(layout.rows.length);
+  });
+
+  it('never overlaps glyphs on the demo at 700 and 320 px', () => {
+    expectNoOverlap(layout);
+    expectNoOverlap(layoutTab(score, 0, 0, 320));
+  });
+
+  it('never overlaps glyphs in a dense score', () => {
+    const dense: GpBeat[] = [];
+    for (let i = 0; i < 32; i += 1) {
+      if (i === 8) {
+        dense.push(beat(120, 8, [note(7, 1)], { grace: true }));
+      }
+      const chord = i === 0
+        ? [note(12, 0, { hammer: true }), note(10, 1, { tieDestination: true })]
+        : [note(12 + (i % 2), 0, { hammer: true })];
+      dense.push(beat(120, 32, chord));
+    }
+    const denseScore = rhythmScore([
+      [beat(3840, 1, [note(0, 0)])],
+      dense,
+    ]);
+    for (const width of [700, 320]) {
+      const denseLayout = layoutTab(denseScore, 0, 0, width);
+      expectNoOverlap(denseLayout);
+      for (const row of denseLayout.rows) {
+        expect(row.top - 54).toBeGreaterThanOrEqual(row.y);
+        expect(row.bottom + 54).toBeLessThanOrEqual(row.y + row.height);
+      }
+    }
+  });
+});
+
+describe('tab rhythm', () => {
+  const rhythmBar = (beats: GpBeat[], num = 4, den = 4): TabBar => {
+    const of = layoutTab(rhythmScore([beats], num, den), 0, 0, 700);
+    return bar(of, 0);
+  };
+  const eighth = (fret = 0): GpBeat => beat(480, 8, [note(fret, 0)]);
+
+  it('draws four full stems without beams for four quarters', () => {
+    const quarters = rhythmBar([0, 1, 2, 3].map((fret) => beat(960, 4, [note(fret, 0)])));
+    expect(quarters.rhythm.stems).toHaveLength(4);
+    expect(quarters.rhythm.beams).toHaveLength(0);
+    expect(quarters.rhythm.flags).toHaveLength(0);
+  });
+
+  it('beams eighths in pairs in 4/4', () => {
+    const eighths = rhythmBar(Array.from({ length: 8 }, (_, i) => eighth(i % 4)));
+    expect(eighths.rhythm.stems).toHaveLength(8);
+    expect(eighths.rhythm.beams.filter((beam) => beam.level === 1)).toHaveLength(4);
+    expect(eighths.rhythm.flags).toHaveLength(0);
+  });
+
+  it('beams eighths in threes in 6/8', () => {
+    const sixEight = rhythmBar(Array.from({ length: 6 }, (_, i) => eighth(i % 4)), 6, 8);
+    expect(sixEight.rhythm.beams.filter((beam) => beam.level === 1)).toHaveLength(2);
+  });
+
+  it('marks a triplet group once', () => {
+    const triplet = (fret: number): GpBeat => beat(
+      320,
+      8,
+      [note(fret, 0)],
+      { rhythm: { value: 8, dots: 0, tuplet: { num: 3, den: 2 } } },
+    );
+    const barOfTriplets = rhythmBar([triplet(0), triplet(1), triplet(2)]);
+    expect(barOfTriplets.rhythm.tuplets).toHaveLength(1);
+    expect(barOfTriplets.rhythm.tuplets[0]).toMatchObject({ num: 3, bracket: false });
+    expect(barOfTriplets.rhythm.beams.filter((beam) => beam.level === 1)).toHaveLength(1);
+  });
+
+  it('draws a rest and lets it break the beam', () => {
+    const withRest = rhythmBar([
+      eighth(0),
+      eighth(1),
+      beat(480, 8, []),
+      eighth(2),
+    ]);
+    expect(withRest.rhythm.rests).toHaveLength(1);
+    expect(withRest.rhythm.beams.filter((beam) => beam.level === 1)).toHaveLength(1);
+    expect(withRest.rhythm.flags.length).toBeGreaterThan(0);
   });
 });
