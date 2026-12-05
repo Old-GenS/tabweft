@@ -66,7 +66,7 @@ export function isBassTrack(track: GpTrack): boolean {
 }
 
 /** True when the track is a guitar by General MIDI program or by Guitar Pro's instrument type. */
-function isGuitarTrack(track: GpTrack): boolean {
+export function isGuitarTrack(track: GpTrack): boolean {
   const p = track.program;
   if (p !== null && p >= 24 && p <= 31) return true;
   const type = track.type.toLowerCase();

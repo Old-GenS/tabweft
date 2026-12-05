@@ -4,7 +4,7 @@
 
 import { barAt, buildTimeline, Engine, parseSong, secondsToTick, tickToSeconds, type Song } from 'toneweft';
 import { convert, readGuitarPro, type Conversion, type GpScore } from './index.ts';
-import { soundName } from './convert/instruments.ts';
+import { isBassTrack, isGuitarTrack, soundName } from './convert/instruments.ts';
 import { cursorAt, layoutTab, tabStaves, type TabLayout, type TabStaff } from './ui/tabLayout.ts';
 import { renderTab, TabCursor } from './ui/tab.ts';
 
@@ -291,9 +291,14 @@ function setupTab(): void {
     tabView.replaceChildren();
     return;
   }
-  tabTrackSelect.value = '0';
-  tabTrack = tabChoices[0].track;
-  tabStaff = tabChoices[0].staff;
+  // Open on the first real guitar: GP3-5 files keep vocals and other parts on guitar staves too.
+  const start = Math.max(0, tabChoices.findIndex((choice) => {
+    const track = score!.tracks[choice.track];
+    return isGuitarTrack(track) && !isBassTrack(track);
+  }));
+  tabTrackSelect.value = String(start);
+  tabTrack = tabChoices[start].track;
+  tabStaff = tabChoices[start].staff;
   scheduleTabRender();
 }
 
