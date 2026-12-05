@@ -207,10 +207,12 @@ export function parseGpif(xml: string): GpScore {
       const read = note ? readNote(note, trackEl, track, staff) : null;
       if (read) noteList.push(read);
     }
+    const grace = child(beat, 'GraceNotes');
     return {
       ticks,
       rhythm: { value, dots, tuplet },
-      grace: child(beat, 'GraceNotes') !== undefined,
+      grace: grace !== undefined,
+      graceOnBeat: grace !== undefined && text(beat, 'GraceNotes') === 'OnBeat',
       dynamic: text(beat, 'Dynamic') || 'MF',
       notes: noteList,
     };
@@ -278,6 +280,7 @@ export function parseGpif(xml: string): GpScore {
       ghost: text(note, 'AntiAccent').toLowerCase() === 'normal',
       // Accent flags: 1 staccato, 4 heavy accent, 8 accent, 16 tenuto.
       accent: (accent & 0x0c) !== 0,
+      letRing: child(note, 'LetRing') !== undefined,
     };
   }
 

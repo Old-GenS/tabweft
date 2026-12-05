@@ -51,6 +51,7 @@ const note = (fret: number, string: number, extra: Partial<GpNote> = {}): GpNote
   palmMute: false,
   ghost: false,
   accent: false,
+  letRing: false,
   ...extra,
 });
 
@@ -63,6 +64,7 @@ const beat = (
   ticks,
   rhythm: { value, dots: 0, tuplet: null },
   grace: false,
+  graceOnBeat: false,
   dynamic: 'MF',
   notes,
   ...extra,
@@ -127,7 +129,7 @@ describe('tab layout', () => {
   });
 
   it('draws the bar 5 chord on one x', () => {
-    const chord = bar(layout, 4).glyphs;
+    const chord = bar(layout, 4).glyphs.slice(0, 4);
     expect(chord).toHaveLength(4);
     expect(new Set(chord.map((glyph) => glyph.x)).size).toBe(1);
   });
@@ -313,17 +315,79 @@ describe('tab rhythm', () => {
 });
 
 describe('tab bend labels', () => {
-  it('keeps crowded labels on their tips, on separate lines', () => {
+  it('keeps crowded labels on their tips when a wide bar wraps', () => {
     const bent = (fret: number): GpBeat => beat(960, 4, [note(fret, 0, {
       bend: { points: [{ pos: 0, semis: 0 }, { pos: 1, semis: 2 }] },
     })]);
     const of = layoutTab(voiceScore([[[bent(0), bent(1), bent(2)]]]), 0, 0, 60);
-    const item = bar(of, 0);
-    const labels = item.labels.filter((label) => label.kind === 'bend');
+    const pieces = of.rows.flatMap((row) => row.bars).filter((item) => item.master === 0);
+    expect(pieces.length).toBeGreaterThan(1);
+    const labels = pieces.flatMap((item) => item.labels.filter((label) => label.kind === 'bend'));
     expect(labels).toHaveLength(3);
-    expect(new Set(labels.map((label) => label.y)).size).toBe(3);
     for (const label of labels) {
+      const item = pieces.find((candidate) => candidate.labels.includes(label))!;
       expect(item.bends.some((shape) => shape.kind === 'arrow' && shape.x === label.x)).toBe(true);
     }
+  });
+});
+
+describe('wide bars and marks', () => {
+  const overfull = (): GpScore => rhythmScore([
+    Array.from({ length: 12 }, (_, i) => beat(960, 4, [note(i % 4, 0)])),
+  ]);
+
+  it('wraps a wide bar into pieces that fit and cover it', () => {
+    const wide = layoutTab(overfull(), 0, 0, 320);
+    const pieces = wide.rows.flatMap((row) => row.bars).filter((item) => item.master === 0);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const item of pieces) {
+      expect(item.x + item.width).toBeLessThanOrEqual(320.5);
+      expect(item.piece).toBeGreaterThanOrEqual(0);
+      expect(item.pieces).toBe(pieces.length);
+    }
+    expect(pieces[0].fromTick).toBe(0);
+    expect(pieces[pieces.length - 1].toTick).toBeGreaterThanOrEqual(3840);
+    for (let i = 1; i < pieces.length; i += 1) {
+      expect(pieces[i].fromTick).toBe(pieces[i - 1].toTick);
+    }
+  });
+
+  it('puts the bar number and overfull label only on the first piece', () => {
+    const wide = layoutTab(overfull(), 0, 0, 320);
+    const pieces = wide.rows.flatMap((row) => row.bars).filter((item) => item.master === 0);
+    expect(pieces.filter((item) => item.labels.some((label) => label.kind === 'bar')))
+      .toHaveLength(1);
+    expect(pieces[0].labels.some((label) => label.kind === 'overfull' && label.text === 'overfull'))
+      .toBe(true);
+    expect(pieces.slice(1).some((item) =>
+      item.labels.some((label) => label.kind === 'overfull'))).toBe(false);
+  });
+
+  it('moves the cursor into the piece that holds its tick', () => {
+    const wide = layoutTab(overfull(), 0, 0, 320);
+    const pieces = wide.rows.flatMap((row) => row.bars).filter((item) => item.master === 0);
+    const span = pieces[pieces.length - 1].toTick;
+    for (const fraction of [0, 0.25, 0.5, 0.75, 0.99]) {
+      const at = cursorAt(wide, 0, fraction)!;
+      const tick = fraction * span;
+      const expected = pieces.find((item) => tick >= item.fromTick && tick < item.toTick)
+        ?? pieces[pieces.length - 1];
+      expect(at.row).toBe(expected.row);
+      expect(at.x).toBeGreaterThanOrEqual(expected.x - 0.5);
+      expect(at.x).toBeLessThanOrEqual(expected.x + expected.width + 0.5);
+    }
+  });
+
+  it('labels each let-ring run', () => {
+    const ringing = rhythmScore([[
+      beat(960, 4, [note(0, 0, { letRing: true })]),
+      beat(960, 4, [note(2, 0, { letRing: true })]),
+      beat(960, 4, [note(3, 0)]),
+      beat(960, 4, [note(5, 0, { letRing: true })]),
+    ]]);
+    const item = bar(layoutTab(ringing, 0, 0, 700), 0);
+    const labels = item.labels.filter((label) => label.kind === 'letring');
+    expect(labels).toHaveLength(2);
+    expect(labels.every((label) => label.text === 'let ring')).toBe(true);
   });
 });

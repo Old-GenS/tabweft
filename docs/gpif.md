@@ -32,7 +32,7 @@ MasterBars/MasterBar   one per bar: <Time>4/4</Time>, <Bars> = one bar id per st
 Bars/Bar id            <Voices> = four voice ids, -1 for an unused voice; <SimileMark> optional
 Voices/Voice id        <Beats> = beat ids in order
 Beats/Beat id          <Rhythm ref>, <Notes> = note ids (none: a rest), <Dynamic>, <GraceNotes>
-Notes/Note id          <Properties> (Fret, String, Midi, ...), <Tie>, <Accent>, <AntiAccent>
+Notes/Note id          <Properties> (Fret, String, Midi, ...), <Tie>, <Accent>, <AntiAccent>, <LetRing>
 Rhythms/Rhythm id      <NoteValue>, <AugmentationDot count>, <PrimaryTuplet num den>
 ```
 
@@ -95,5 +95,11 @@ GP6 writes the same `score.gpif` layout with these differences, all read by `src
 - `PalmMuted`, `Muted` (dead note), `HopoOrigin` (hammer-on or pull-off), each with `<Enable/>`.
 - `<Accent>` flags: 1 staccato, 4 heavy accent, 8 accent, 16 tenuto. `<AntiAccent>Normal` is a ghost
   note.
-- A beat's `<Dynamic>` is `PPP` to `FFF`; `<GraceNotes>` (`OnBeat`, `BeforeBeat`) marks a grace
-  beat, which takes no time of its own in the bar.
+- A beat's `<Dynamic>` is `PPP` to `FFF`; `<GraceNotes>` marks a grace beat, which takes no time of
+  its own in the bar. Its text is `OnBeat` (played on the beat, taking time from the main note) or
+  `BeforeBeat` (played just before it, taking time from the note before).
+- `<LetRing />` as a child of a note means the note keeps sounding until its string is played again.
+  It is a note element, not a property.
+- A grace note's transition to its main note is on that grace note itself, in the usual note
+  properties: `HopoOrigin` for a hammer-on or pull-off, or `Slide` flag 2 for a legato slide. GPIF
+  has no separate transition field, and a bend transition on a grace note is not used.

@@ -68,6 +68,11 @@ export interface GpBeat {
   rhythm: { value: number; dots: number; tuplet: { num: number; den: number } | null };
   /** A grace note: it takes no time of its own in the bar. */
   grace: boolean;
+  /**
+   * For a grace beat, true when it plays on the beat (taking time from its main note), false when
+   * it plays before the beat (taking time from the note before). False for ordinary beats.
+   */
+  graceOnBeat: boolean;
   /** Dynamic marking, `PPP` to `FFF`. */
   dynamic: string;
   notes: GpNote[];
@@ -110,6 +115,8 @@ export interface GpNote {
   palmMute: boolean;
   ghost: boolean;
   accent: boolean;
+  /** The note keeps sounding until its string is played again. */
+  letRing: boolean;
 }
 
 /**

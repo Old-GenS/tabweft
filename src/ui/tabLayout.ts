@@ -32,6 +32,8 @@ export type TabLabelKind =
   | 'ending'
   | 'bend'
   | 'pm'
+  | 'letring'
+  | 'overfull'
   | 'string'
   | 'repeat';
 
@@ -139,6 +141,16 @@ export interface TabBar {
   row: number;
   /** The bar length in ticks, from its time signature. */
   ticks: number;
+  /** The first tick of the written bar this piece covers. */
+  fromTick: number;
+  /** The tick after the last this piece covers. */
+  toTick: number;
+  /** The piece's 0-based index among the written bar's pieces. */
+  piece: number;
+  /** How many pieces the written bar is cut into. */
+  pieces: number;
+  /** The written bar has more notes than its time signature. */
+  overfull: boolean;
   /** Distinct beat positions in the bar, in tick and x order. */
   beats: TabBeat[];
   glyphs: TabGlyph[];
@@ -213,6 +225,11 @@ interface BarMetrics {
   leftExtra: number;
   rightExtra: number;
   natural: number;
+  /** The ticks the written notes need; longer than `ticks` when the bar is overfull. */
+  contentTicks: number;
+  /** The ticks this written bar spans when laid out, covering all its notes. */
+  spanTicks: number;
+  overfull: boolean;
 }
 
 /** The wide-fret width rule used by `tab.ts`; keep the two in step. */
@@ -247,7 +264,7 @@ function beatViews(voice: GpBeat[], strings: number): BeatView[] {
     if (note.dead) text = 'x';
     else if (note.tieDestination || note.ghost) text = `(${note.fret})`;
     const next = nextOnString.get(note);
-    if (next && next.fret !== null && !note.dead) {
+    if (next && next.fret !== null && !note.dead && !view.small) {
       const difference = next.fret - note.fret!;
       if (note.hammer) {
         if (difference > 0) text += 'h';
@@ -274,8 +291,11 @@ function barMetrics(
   const graceBefore = new Set<number>();
   // A bent note needs room to the right for its arrows: one stretch per rise, hold or fall.
   const bendNeed = new Map<number, number>();
+  let contentTicks = 0;
   for (const voice of bar?.voices ?? []) {
     const views = beatViews(voice, strings);
+    const written = voice.filter((beat) => !beat.grace).reduce((sum, beat) => sum + beat.ticks, 0);
+    contentTicks = Math.max(contentTicks, Math.round(written / 20) * 20);
     for (const view of views) {
       if (view.small) continue;
       let widest = byTick.get(view.tick) ?? 10;
@@ -294,9 +314,13 @@ function barMetrics(
       if (main) graceBefore.add(main.tick);
     }
   }
+  // A bar whose notes add up to more than its time signature is overfull at the same threshold
+  // the converter splits it at.
+  const overfull = contentTicks >= ticks + 40;
+  const spanTicks = overfull ? Math.ceil(contentTicks / ticks) * ticks : ticks;
   const ticksInOrder = [...byTick.keys()].sort((a, b) => a - b);
   const slots: Slot[] = ticksInOrder.map((tick, index) => {
-    const next = index + 1 < ticksInOrder.length ? ticksInOrder[index + 1] : ticks;
+    const next = index + 1 < ticksInOrder.length ? ticksInOrder[index + 1] : spanTicks;
     const gap = Math.max(0, next - tick);
     const widest = byTick.get(tick) ?? 10;
     return {
@@ -322,6 +346,9 @@ function barMetrics(
     natural: Math.max(
       TAB_MIN_BAR_WIDTH, total + 2 * TAB_BAR_PADDING + leftExtra + rightExtra,
     ),
+    contentTicks,
+    spanTicks,
+    overfull,
   };
 }
 
@@ -359,15 +386,6 @@ function spreadBendLabels(bars: TabBar[], top: number): void {
     label.y = top - 30 - 12 * level;
     rightEdge[level] = Math.max(rightEdge[level], label.x + half);
   }
-}
-
-/** The natural width of a bar, used to group bars into rows before any row is stretched. */
-function naturalWidth(
-  bar: GpBar | undefined,
-  masterBar: GpMasterBar | undefined,
-  strings: number,
-): number {
-  return barMetrics(bar, masterBar, strings).natural;
 }
 
 const BEND_AMOUNTS: Record<string, string> = {
@@ -421,31 +439,73 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
   const contentWidth = Math.max(0, width - TAB_LEFT_MARGIN);
   const baseRowHeight = TAB_LABEL_ROOM + (strings - 1) * TAB_STRING_SPACING + TAB_BOTTOM_ROOM;
 
-  // Split the bars into rows, keeping their natural widths until the row is stretched.
-  const groups: { master: number; natural: number }[][] = [];
-  let group: { master: number; natural: number }[] = [];
+  interface Chunk {
+    master: number;
+    fromTick: number;
+    toTick: number;
+    piece: number;
+    pieces: number;
+    natural: number;
+  }
+  // A written bar wider than the content wraps onto several rows, cut between its slots. Every
+  // other bar keeps its place in a row, as before.
+  const chunks: Chunk[][] = score.masterBars.map((masterBar, m) => {
+    const metrics = barMetrics(source.bars[m], masterBar, strings);
+    if (metrics.natural <= contentWidth || metrics.slots.length === 0) {
+      return [{
+        master: m, fromTick: 0, toTick: metrics.spanTicks, piece: 0, pieces: 1,
+        natural: metrics.natural,
+      }];
+    }
+    const cuts: { start: number; end: number; natural: number }[] = [];
+    let start = 0;
+    while (start < metrics.slots.length) {
+      let end = start;
+      let sum = 0;
+      while (end < metrics.slots.length) {
+        const extra = 2 * TAB_BAR_PADDING
+          + (start === 0 ? metrics.leftExtra : 0)
+          + (end === metrics.slots.length - 1 ? metrics.rightExtra : 0);
+        if (end > start && sum + metrics.slots[end].width + extra > contentWidth) break;
+        sum += metrics.slots[end].width;
+        end += 1;
+      }
+      const extra = 2 * TAB_BAR_PADDING
+        + (start === 0 ? metrics.leftExtra : 0)
+        + (end === metrics.slots.length ? metrics.rightExtra : 0);
+      cuts.push({ start, end, natural: Math.max(TAB_MIN_BAR_WIDTH, sum + extra) });
+      start = end;
+    }
+    return cuts.map((cut, piece) => ({
+      master: m,
+      fromTick: metrics.slots[cut.start].tick,
+      toTick: cut.end < metrics.slots.length ? metrics.slots[cut.end].tick : metrics.spanTicks,
+      piece,
+      pieces: cuts.length,
+      natural: cut.natural,
+    }));
+  });
+
+  const groups: Chunk[][] = [];
+  let group: Chunk[] = [];
   let groupWidth = 0;
   const flush = () => {
     if (group.length) groups.push(group);
     group = [];
     groupWidth = 0;
   };
-  score.masterBars.forEach((masterBar, m) => {
-    const natural = naturalWidth(source.bars[m], masterBar, strings);
-    if (group.length === 0) {
-      group.push({ master: m, natural });
-      groupWidth = natural;
-      return;
+  for (const barChunks of chunks) {
+    for (const chunk of barChunks) {
+      if (chunk.pieces > 1 || chunk.natural > contentWidth) {
+        flush();
+        groups.push([chunk]);
+        continue;
+      }
+      if (group.length > 0 && groupWidth + chunk.natural > contentWidth) flush();
+      group.push(chunk);
+      groupWidth += chunk.natural;
     }
-    if (groupWidth + natural <= contentWidth) {
-      group.push({ master: m, natural });
-      groupWidth += natural;
-      return;
-    }
-    flush();
-    group.push({ master: m, natural });
-    groupWidth = natural;
-  });
+  }
   flush();
 
   const rows: TabRow[] = [];
@@ -453,18 +513,8 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
   groups.forEach((bars, rowIndex) => {
     const isLast = rowIndex === groups.length - 1;
     const total = bars.reduce((sum, bar) => sum + bar.natural, 0);
-    // A single bar wider than the content shrinks no further than its fixed-size fret glyphs allow;
-    // a bar that still cannot fit keeps its natural width (and is clipped by the tab view).
-    let scale = isLast || total === 0 ? 1 : contentWidth / total;
-    if (total > contentWidth && bars.length === 1) {
-      const metrics = barMetrics(
-        source.bars[bars[0].master], score.masterBars[bars[0].master], strings,
-      );
-      const room = Math.max(
-        0, ...metrics.slots.map((slot) => (slot.widest + 2) / Math.max(1, slot.width)),
-      );
-      scale = Math.min(1, Math.max(contentWidth / total, room));
-    }
+    const split = bars.length === 1 && bars[0].pieces > 1;
+    const scale = isLast || total === 0 || split ? 1 : contentWidth / total;
     const top = rowY + TAB_LABEL_ROOM;
     const bottom = top + (strings - 1) * TAB_STRING_SPACING;
     // A bar with a second voice that has notes needs a band below the first; the row grows for it.
@@ -473,12 +523,12 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
         .filter((voice) => voice.some((beat) => beat.notes.length > 0)).length > 1);
     const height = baseRowHeight + (secondBand ? RHYTHM_BAND : 0);
     let x = TAB_LEFT_MARGIN;
-    const laidOut = bars.map(({ master, natural }) => {
-      const barWidth = natural * scale;
+    const laidOut = bars.map(({ master, fromTick, toTick, piece, pieces, natural }) => {
+      const barWidth = Math.min(natural * scale, contentWidth);
       const masterBar = score.masterBars[master];
       const bar = layoutBar(
         score, master, source.bars[master], masterBar, tuning, x, barWidth, rowIndex, top, bottom,
-        secondBand,
+        secondBand, fromTick, toTick, piece, pieces,
       );
       x += barWidth;
       return bar;
@@ -510,9 +560,24 @@ function layoutBar(
   top: number,
   bottom: number,
   secondBand: boolean,
+  fromTick: number,
+  toTick: number,
+  piece: number,
+  pieces: number,
 ): TabBar {
   const strings = tuning.length;
-  const metrics = barMetrics(bar, masterBar, strings);
+  const all = barMetrics(bar, masterBar, strings);
+  const slots = all.slots.filter((slot) => slot.tick >= fromTick && slot.tick < toTick);
+  const leftExtra = piece === 0 ? all.leftExtra : 0;
+  const rightExtra = piece === pieces - 1 ? all.rightExtra : 0;
+  const natural = Math.max(
+    TAB_MIN_BAR_WIDTH,
+    slots.reduce((sum, slot) => sum + slot.width, 0) + 2 * TAB_BAR_PADDING + leftExtra + rightExtra,
+  );
+  const metrics = {
+    ticks: all.ticks, slots, leftExtra, rightExtra, natural,
+    contentTicks: all.contentTicks, spanTicks: all.spanTicks, overfull: all.overfull,
+  };
   const ticks = metrics.ticks;
   const scale = width / metrics.natural;
   const pad = TAB_BAR_PADDING * scale;
@@ -544,10 +609,19 @@ function layoutBar(
       nextX.set(views[i], next ? slotX.get(next.tick)?.x ?? rightEdge : rightEdge);
     }
 
-    for (const view of views) {
+    for (let viewIndex = 0; viewIndex < views.length; viewIndex += 1) {
+      const view = views[viewIndex];
       const position = slotX.get(view.tick);
       if (!position) continue;
-      const noteX = position.x - (view.small ? 9 : 0);
+      // A grace sits just left of its main note, far enough not to touch the wider fret boxes.
+      let shift = 0;
+      if (view.small) {
+        const main = views.slice(viewIndex + 1).find((candidate) => !candidate.small);
+        const graceWidth = Math.max(10, ...view.notes.map((note) => note.width));
+        const mainWidth = Math.max(10, ...(main?.notes ?? []).map((note) => note.width));
+        shift = Math.max(9, (graceWidth + mainWidth) / 2 + 2);
+      }
+      const noteX = position.x - shift;
       const seenBendLabels = new Set<string>();
       for (const { note, text } of view.notes) {
         const y = top + (strings - 1 - note.string!) * TAB_STRING_SPACING;
@@ -630,40 +704,71 @@ function layoutBar(
         anchor: 'middle',
       });
     }
+
+    // One let-ring label opens each run of let-ring notes; it shares the PM line.
+    let ringRun = false;
+    for (const view of views) {
+      const rings = view.beat.notes.some((note) => note.letRing);
+      if (!rings) {
+        ringRun = false;
+        continue;
+      }
+      if (ringRun) continue;
+      ringRun = true;
+      const position = slotX.get(view.tick);
+      if (!position) continue;
+      const pmHere = pmAt.has(Math.round(position.x * 10));
+      labels.push({
+        x: position.x + (pmHere ? 40 : 0),
+        y: bottom + 54 + (secondBand ? RHYTHM_BAND : 0),
+        text: 'let ring',
+        kind: 'letring',
+        anchor: 'middle',
+      });
+    }
   }
 
+  // Rhythm marks show only the beats this piece covers.
+  const pieceVoices = voices.map((views) =>
+    views.filter((view) => view.tick >= fromTick && view.tick < toTick));
   // The first two voices with notes get rhythm marks, the second one band lower; a voice of only
   // rests is not marked (unless the bar has no notes at all). A third or later voice is not marked.
-  const withNotes = voices.filter((views) => views.some((view) => view.beat.notes.length > 0));
-  const rhythmVoices = withNotes.length ? withNotes : voices.filter((views) => views.length > 0);
+  const withNotes = pieceVoices.filter((views) => views.some((view) => view.beat.notes.length > 0));
+  const rhythmVoices = withNotes.length ? withNotes : pieceVoices.filter((views) => views.length > 0);
   const rhythm = layoutRhythm(rhythmVoices[0] ?? [], masterBar, slotX, bottom);
   const rhythm2 = rhythmVoices[1]
     ? layoutRhythm(rhythmVoices[1], masterBar, slotX, bottom + RHYTHM_BAND)
     : null;
 
   const line: TabBarLine = {
-    start: masterBar?.repeatStart ? '|:' : 'plain',
-    end: masterBar && masterBar.repeatCount > 0 ? ':|' : 'plain',
-    repeatCount: masterBar?.repeatCount ?? 0,
+    start: piece === 0 && masterBar?.repeatStart ? '|:' : 'plain',
+    end: piece === pieces - 1 && masterBar && masterBar.repeatCount > 0 ? ':|' : 'plain',
+    repeatCount: piece === pieces - 1 ? masterBar?.repeatCount ?? 0 : 0,
   };
-  const barLabels: TabLabel[] = [
-    { x: x + 2, y: top - 9, text: `${master + 1}`, kind: 'bar', anchor: 'start' },
-  ];
-  if (masterBar?.section) {
-    barLabels.push({
-      x: x + 2, y: top - 66, text: masterBar.section, kind: 'section', anchor: 'start',
-    });
+  const barLabels: TabLabel[] = [];
+  if (piece === 0) {
+    barLabels.push({ x: x + 2, y: top - 9, text: `${master + 1}`, kind: 'bar', anchor: 'start' });
+    if (masterBar?.section) {
+      barLabels.push({
+        x: x + 2, y: top - 66, text: masterBar.section, kind: 'section', anchor: 'start',
+      });
+    }
+    const previous = master > 0 ? score.masterBars[master - 1] : undefined;
+    if (!previous || previous.num !== masterBar?.num || previous.den !== masterBar?.den) {
+      const time = masterBar ? `${masterBar.num}/${masterBar.den}` : '4/4';
+      barLabels.push({ x: x + 28, y: top - 9, text: time, kind: 'time', anchor: 'start' });
+    }
+    if (masterBar?.alternateEndings) {
+      const text = endingText(masterBar.alternateEndings);
+      if (text) barLabels.push({ x: x + 66, y: top - 9, text, kind: 'ending', anchor: 'start' });
+    }
+    if (metrics.overfull) {
+      barLabels.push({
+        x: x + width - 4, y: top - 9, text: 'overfull', kind: 'overfull', anchor: 'end',
+      });
+    }
   }
-  const previous = master > 0 ? score.masterBars[master - 1] : undefined;
-  if (!previous || previous.num !== masterBar?.num || previous.den !== masterBar?.den) {
-    const time = masterBar ? `${masterBar.num}/${masterBar.den}` : '4/4';
-    barLabels.push({ x: x + 28, y: top - 9, text: time, kind: 'time', anchor: 'start' });
-  }
-  if (masterBar?.alternateEndings) {
-    const text = endingText(masterBar.alternateEndings);
-    if (text) barLabels.push({ x: x + 66, y: top - 9, text, kind: 'ending', anchor: 'start' });
-  }
-  if (line.repeatCount > 2) {
+  if (piece === pieces - 1 && line.repeatCount > 2) {
     barLabels.push({
       x: x + width - 4,
       y: top - 9,
@@ -679,7 +784,8 @@ function layoutBar(
     .map((tick) => ({ tick, x: slotX.get(tick)!.x }));
 
   return {
-    master, x, width, row, ticks, beats, glyphs, labels, bends, rhythm, rhythm2, line,
+    master, x, width, row, ticks, fromTick, toTick, piece, pieces, overfull: metrics.overfull,
+    beats, glyphs, labels, bends, rhythm, rhythm2, line,
   };
 }
 
@@ -854,35 +960,45 @@ export function cursorAt(
   master: number,
   fraction: number,
 ): TabCursorPosition | null {
+  const pieces: { bar: TabBar; rowIndex: number; row: TabRow }[] = [];
   for (let rowIndex = 0; rowIndex < layout.rows.length; rowIndex += 1) {
     const row = layout.rows[rowIndex];
-    const bar = row.bars.find((candidate) => candidate.master === master);
-    if (!bar) continue;
-    const f = Math.min(1, Math.max(0, fraction));
-    const target = f * bar.ticks;
-    const left = bar.x + TAB_BAR_PADDING;
-    const right = bar.x + bar.width - TAB_BAR_PADDING;
-    const points = bar.beats.filter((beat) => beat.tick <= bar.ticks);
-    if (points.length === 0 || points[0].tick > 0) points.unshift({ tick: 0, x: left });
-    if (points[points.length - 1].tick < bar.ticks) points.push({ tick: bar.ticks, x: right });
-    let x = points[0].x;
-    for (let i = 1; i < points.length; i += 1) {
-      const before = points[i - 1];
-      const after = points[i];
-      if (target <= before.tick) {
-        x = before.x;
-        break;
-      }
-      if (target <= after.tick) {
-        const share = after.tick === before.tick
-          ? 1
-          : (target - before.tick) / (after.tick - before.tick);
-        x = before.x + (after.x - before.x) * share;
-        break;
-      }
-      x = after.x;
+    for (const bar of row.bars) {
+      if (bar.master === master) pieces.push({ bar, rowIndex, row });
     }
-    return { row: rowIndex, x, top: row.top, bottom: row.bottom };
   }
-  return null;
+  if (pieces.length === 0) return null;
+  pieces.sort((a, b) => a.bar.piece - b.bar.piece);
+  const last = pieces[pieces.length - 1];
+  const f = Math.min(1, Math.max(0, fraction));
+  const target = f * last.bar.toTick;
+  const found = pieces.find(({ bar }) => target >= bar.fromTick && target < bar.toTick) ?? last;
+  const { bar, rowIndex, row } = found;
+  const left = bar.x + TAB_BAR_PADDING;
+  const right = bar.x + bar.width - TAB_BAR_PADDING;
+  const points = bar.beats.filter((beat) => beat.tick >= bar.fromTick && beat.tick <= bar.toTick);
+  if (points.length === 0 || points[0].tick > bar.fromTick) {
+    points.unshift({ tick: bar.fromTick, x: left });
+  }
+  if (points[points.length - 1].tick < bar.toTick) {
+    points.push({ tick: bar.toTick, x: right });
+  }
+  let x = points[0].x;
+  for (let i = 1; i < points.length; i += 1) {
+    const before = points[i - 1];
+    const after = points[i];
+    if (target <= before.tick) {
+      x = before.x;
+      break;
+    }
+    if (target <= after.tick) {
+      const share = after.tick === before.tick
+        ? 1
+        : (target - before.tick) / (after.tick - before.tick);
+      x = before.x + (after.x - before.x) * share;
+      break;
+    }
+    x = after.x;
+  }
+  return { row: rowIndex, x, top: row.top, bottom: row.bottom };
 }

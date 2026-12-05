@@ -108,12 +108,14 @@ const note = (
   palmMute: false,
   ghost: false,
   accent: false,
+  letRing: false,
 });
 
 const beat = (ticks: number, notes: GpNote[]): GpBeat => ({
   ticks,
   rhythm: { value: 4, dots: 0, tuplet: null },
   grace: false,
+  graceOnBeat: false,
   dynamic: 'MF',
   notes,
 });

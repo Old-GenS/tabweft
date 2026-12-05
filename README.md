@@ -16,9 +16,11 @@ Live: https://old-gens.github.io/tabweft/
   instruments), a speed control from 25% to 150%, a seek bar showing the bar and section, and a bar
   loop. Volume, mute and sound choices are remembered in the browser for each file.
 - Draws the chosen fretted track as tablature, nearly the full window width and tall enough to show
-  the coming bars: string lines and fret numbers, bends as arrows, note rhythms with stems, beams
-  and tuplets, bar numbers, sections, time signatures, repeats and endings, with a cursor that
-  follows playback and keeps the current row near the top. Click a bar to seek there.
+  the coming bars: string lines and fret numbers, bends as arrows, grace notes, palm-mute and
+  let-ring marks, note rhythms with stems, beams and tuplets, bar numbers, sections, time
+  signatures, repeats and endings, with a cursor that follows playback and keeps the current row
+  near the top. A bar too wide for its row wraps onto as many rows as it needs. Click a bar to seek
+  there.
 - Shows the converted Toneweft song text and saves it as a `.song` file.
 
 ### What carries over
@@ -26,10 +28,12 @@ Live: https://old-gens.github.io/tabweft/
 Notes and chords from string and fret (with tuning and capo), rests, dotted notes, any tuplet,
 ties, dynamics and accents (as velocity), palm mutes and dead notes (as staccato), bends as linear
 glides between their points, exact to the cent, on single notes and chords, legato or shift slides
-(as glides), repeats and alternate endings, simile marks, a pickup bar, tempo and time-signature
-changes, multiple staves and voices (each its own track), and drums by General MIDI number. Grace
-notes, vibrato, harmonics, let-ring, tremolo picking and lyrics are not played; the page lists what
-was left out for each file.
+(as glides), grace notes (before or on the beat, with a hammer or slide joining them to the main
+note), let-ring notes (they keep sounding until their string is played again, up to a whole note),
+repeats and alternate endings, simile marks, a pickup bar, tempo and time-signature changes,
+multiple staves and voices (each its own track), and drums by General MIDI number. A bar with more
+notes than its time signature plays in full as extra bars of the same length. Vibrato, harmonics,
+tremolo picking and lyrics are not played; the page lists what was left out for each file.
 
 The sound is Toneweft's synthesized instruments, not sampled guitars.
 

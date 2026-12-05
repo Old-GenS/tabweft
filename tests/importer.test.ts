@@ -363,6 +363,42 @@ describe('Guitar Pro 6', () => {
   });
 });
 
+describe('grace notes and let ring', () => {
+  const read = async (name: string) =>
+    readGuitarPro(new Uint8Array(readFileSync(new URL(`../public/${name}`, import.meta.url))));
+  const graces = (score: GpScore) => score.tracks[0].staves[0].bars[0].voices[0]
+    .filter((beat) => beat.grace)
+    .map((beat) => ({
+      grace: beat.grace,
+      graceOnBeat: beat.graceOnBeat,
+      notes: beat.notes.map((note) => ({
+        midi: note.midi, string: note.string, fret: note.fret, hammer: note.hammer, slide: note.slide,
+      })),
+    }));
+  const rings = (score: GpScore) => score.tracks[0].staves[0].bars
+    .flatMap((bar) => bar.voices)
+    .flatMap((voice) => voice)
+    .flatMap((beat) => beat.notes)
+    .filter((note) => note.letRing)
+    .map((note) => [note.midi, note.string, note.fret]);
+
+  it('reads the demo grace beat the same from all three files', async () => {
+    const scores = await Promise.all(['demo.gp', 'demo.gp5', 'demo.gpx'].map(read));
+    const expected = [{
+      grace: true,
+      graceOnBeat: false,
+      notes: [{ midi: 42, string: 0, fret: 2, hammer: true, slide: 0 }],
+    }];
+    for (const score of scores) expect(graces(score)).toEqual(expected);
+  });
+
+  it('reads the demo let-ring arpeggio the same from all three files', async () => {
+    const scores = await Promise.all(['demo.gp', 'demo.gp5', 'demo.gpx'].map(read));
+    const expected = [[57, 3, 2], [62, 4, 3], [66, 5, 2]];
+    for (const score of scores) expect(rings(score)).toEqual(expected);
+  });
+});
+
 describe('tab strings and frets', () => {
   const read = async (name: string) =>
     readGuitarPro(new Uint8Array(readFileSync(new URL(`../public/${name}`, import.meta.url))));

@@ -95,6 +95,7 @@ button.play { background: var(--accent); color: var(--accent-text); border-color
 .tab-empty { margin: 8px 0 0; color: var(--muted); font-size: 0.9rem; }
 
 .tab-string, .tab-barline { stroke: var(--line); stroke-width: 1; }
+.tab-barline-dashed { stroke-dasharray: 3 3; }
 .tab-repeat-dot { fill: var(--muted); }
 .tab-fret-bg { fill: var(--surface); }
 .tab-fret { fill: var(--text); }

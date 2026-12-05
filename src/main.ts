@@ -329,7 +329,10 @@ function updateTabCursor(): void {
   const written = conversion.barSource[bar.number - 1];
   if (written === undefined) return;
   const master = written - 1;
-  const fraction = bar.ticks > 0 ? Math.min(1, Math.max(0, (tick - bar.startTick) / bar.ticks)) : 0;
+  const span = conversion.barSpan[bar.number - 1] ?? { part: 0, parts: 1 };
+  const inPart = bar.ticks > 0 ? Math.min(1, Math.max(0, (tick - bar.startTick) / bar.ticks)) : 0;
+  // A written bar split into several played bars runs its cursor across the whole written bar.
+  const fraction = (span.part + inPart) / Math.max(1, span.parts);
   tabCursor.move(tabLayout, master, fraction);
   const at = cursorAt(tabLayout, master, fraction);
   if (!at || at.row === tabCursorRow) return;

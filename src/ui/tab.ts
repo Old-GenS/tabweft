@@ -187,8 +187,11 @@ function drawRow(layout: TabLayout, row: TabRow, index: number): SVGSVGElement {
   for (const name of row.names) addText(svg, name, 'tab-string-name');
 
   for (const bar of row.bars) {
-    line(svg, bar.x, row.top - 4, bar.x, row.bottom + 4, 'tab-barline');
-    line(svg, bar.x + bar.width, row.top - 4, bar.x + bar.width, row.bottom + 4, 'tab-barline');
+    // An edge between two pieces of one written bar is dashed; the bar's true ends are solid.
+    const leftClass = bar.piece > 0 ? 'tab-barline tab-barline-dashed' : 'tab-barline';
+    const rightClass = bar.piece < bar.pieces - 1 ? 'tab-barline tab-barline-dashed' : 'tab-barline';
+    line(svg, bar.x, row.top - 4, bar.x, row.bottom + 4, leftClass);
+    line(svg, bar.x + bar.width, row.top - 4, bar.x + bar.width, row.bottom + 4, rightClass);
     if (bar.line.start === '|:') repeatLine(svg, bar.x, 'start', row.top - 4, row.bottom + 4);
     if (bar.line.end === ':|') {
       repeatLine(svg, bar.x + bar.width, 'end', row.top - 4, row.bottom + 4);

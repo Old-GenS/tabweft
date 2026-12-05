@@ -165,7 +165,11 @@ it, which Tabweft ignores.
 
 ## What Tabweft keeps
 
-Tabweft turns grace notes into a grace beat before their beat, as the GPIF reader does. A bend keeps
-every point: its position is position / 60 through the note and its value is value / 50 semitones
-from the fretted pitch. Points are sorted and the curve is extended to the note's start and end with
-the nearest point's value. Grace notes have no bend.
+Tabweft turns a grace note into a grace beat next to its beat. GP5's grace flags byte says whether
+it plays on the beat (0x02) or before it; GP3 and GP4 have no such flag and their graces play before
+the beat, as the GPIF reader does for `BeforeBeat`. The transition byte joins a single grace note to
+its main note with a hammer (3) or legato slide (1). A bend keeps every point: its position is
+position / 60 through the note and its value is value / 50 semitones from the fretted pitch. Points
+are sorted and the curve is extended to the note's start and end with the nearest point's value.
+Grace notes have no bend. Note effects flag 0x08 is let ring: the note keeps sounding until its
+string is played again.

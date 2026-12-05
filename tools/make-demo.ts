@@ -2,8 +2,9 @@
 // Pro 7 file, a Guitar Pro 5 file and a Guitar Pro 6 file, all built from scratch here. demo.gp is
 // the page's example file; all three are the tests' fixtures, and the tests check that they read
 // to the same notes. The riff exercises what the importer handles: three tracks (guitar, bass,
-// drums), palm mutes, bends on a single note and a chord, a legato slide, a tie, a chord, triplets,
-// a repeat with two alternate endings, a tempo change and two sections.
+// drums), palm mutes, a grace note with a hammer, a let-ring arpeggio, bends on a single note and a
+// chord, a legato slide, a tie, a chord, triplets, a repeat with two alternate endings, a tempo
+// change and two sections.
 //   node tools/make-demo.ts [out folder]
 import { writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
@@ -22,6 +23,10 @@ interface BeatSpec {
   slide?: boolean;
   tieOrigin?: boolean;
   tieDestination?: boolean;
+  /** A grace note just before this beat, joined to it with a hammer. */
+  grace?: { value: 'Eighth' | '16th'; string: number; fret: number; hammer?: boolean };
+  /** The notes keep sounding until their strings are played again. */
+  letRing?: boolean;
   drums?: number[]; // articulation indexes, for the drum track
 }
 
@@ -30,11 +35,12 @@ const pm = { palmMute: true };
 
 // Guitar in standard tuning (string 0 is the low E), bars 1-8 in written order.
 const guitar: BeatSpec[][] = [
-  [b('Eighth', [[0, 0]], pm), b('Eighth', [[0, 0]], pm), b('Eighth', [[0, 3]]), b('Eighth', [[1, 0]]), b('Quarter', [[1, 2]]), b('Eighth', [[1, 0]]), b('Eighth', [[0, 3]])],
+  [b('Eighth', [[0, 0]], pm), b('Eighth', [[0, 0]], { ...pm, grace: { value: '16th', string: 0, fret: 2, hammer: true } }), b('Eighth', [[0, 3]]), b('Eighth', [[1, 0]]), b('Quarter', [[1, 2]]), b('Eighth', [[1, 0]]), b('Eighth', [[0, 3]])],
   [b('Eighth', [[1, 3]], pm), b('Eighth', [[1, 3]], pm), b('Eighth', [[2, 2]]), b('Eighth', [[2, 0]]), b('Quarter', [[3, 2]], { bend: [[0, 0], [0.3, 100], [1, 100]] }), b('Quarter', [[2, 2]])],
   [b('Quarter', [[3, 0]]), b('Quarter', [[3, 2]], { slide: true }), b('Quarter', [[3, 4]]), b('Eighth', [[2, 5]]), b('Eighth', [[2, 2]])],
   [b('Half', [[2, 0]], { tieOrigin: true }), b('Quarter', [[2, 0]], { tieDestination: true }), b('Quarter')],
-  [b('Half', [[2, 0], [3, 2], [4, 3], [5, 2]], { dynamic: 'F' }), b('Half')],
+  [b('Half', [[2, 0], [3, 2], [4, 3], [5, 2]], { dynamic: 'F' }),
+    b('Eighth', [[3, 2]], { letRing: true }), b('Eighth', [[4, 3]], { letRing: true }), b('Eighth', [[5, 2]], { letRing: true })],
   [b('Half', [[1, 2]], { tieOrigin: true, bend: [[0, 0], [0.3, 100], [1, 100]] }), b('Quarter', [[1, 2]], { tieDestination: true }), b('Quarter', [[1, 2]], { bend: [[0, 0], [0.3, 100], [0.7, 0], [1, 0]] })],
   [b('Eighth', [[4, 0]], { triplet: true }), b('Eighth', [[4, 3]], { triplet: true }), b('Eighth', [[4, 5]], { triplet: true }),
     b('Eighth', [[5, 3]], { triplet: true }), b('Eighth', [[5, 5]], { triplet: true }), b('Eighth', [[5, 3]], { triplet: true }), b('Half', [[5, 0]])],
@@ -75,8 +81,22 @@ function rhythm(value: string, triplet: boolean): number {
 }
 
 function bar(beats: BeatSpec[], tuning: number[] | null): number {
-  const beatIds = beats.map((spec) => {
+  const beatIds = beats.flatMap((spec) => {
     const noteIds: number[] = [];
+    let graceId: number | null = null;
+    if (spec.grace) {
+      const g = spec.grace;
+      const props = [
+        `<Property name="Fret"><Fret>${g.fret}</Fret></Property>`,
+        `<Property name="String"><String>${g.string}</String></Property>`,
+        `<Property name="Midi"><Number>${(tuning?.[g.string] ?? 0) + g.fret}</Number></Property>`,
+      ];
+      if (g.hammer) props.push('<Property name="HopoOrigin"><Enable /></Property>');
+      const noteId = notesXml.length;
+      notesXml.push(`<Note id="${noteId}"><InstrumentArticulation>0</InstrumentArticulation><Properties>${props.join('')}</Properties></Note>`);
+      graceId = beatsXml.length;
+      beatsXml.push(`<Beat id="${graceId}"><GraceNotes>BeforeBeat</GraceNotes><Dynamic>MF</Dynamic><Rhythm ref="${rhythm(g.value, false)}" /><Notes>${noteId}</Notes></Beat>`);
+    }
     if (spec.drums) {
       for (const art of spec.drums) {
         noteIds.push(notesXml.length);
@@ -122,11 +142,12 @@ function bar(beats: BeatSpec[], tuning: number[] | null): number {
         ? `<Tie origin="${spec.tieOrigin ? 'true' : 'false'}" destination="${spec.tieDestination ? 'true' : 'false'}" />`
         : '';
       noteIds.push(notesXml.length);
-      notesXml.push(`<Note id="${notesXml.length}">${tie}<InstrumentArticulation>0</InstrumentArticulation><Properties>${props.join('')}</Properties></Note>`);
+      const ring = spec.letRing ? '<LetRing />' : '';
+      notesXml.push(`<Note id="${notesXml.length}">${tie}${ring}<InstrumentArticulation>0</InstrumentArticulation><Properties>${props.join('')}</Properties></Note>`);
     });
     const id = beatsXml.length;
     beatsXml.push(`<Beat id="${id}"><Dynamic>${spec.dynamic ?? 'MF'}</Dynamic><Rhythm ref="${rhythm(spec.value, spec.triplet ?? false)}" />${noteIds.length ? `<Notes>${noteIds.join(' ')}</Notes>` : ''}</Beat>`);
-    return id;
+    return graceId === null ? [id] : [graceId, id];
   });
   const voice = voicesXml.length;
   voicesXml.push(`<Voice id="${voice}"><Beats>${beatIds.join(' ')}</Beats></Voice>`);
@@ -344,14 +365,22 @@ function gp5(): Uint8Array {
         notes.sort((a, b) => a.top - b.top);
         o.u8(notes.reduce((mask, { top }) => mask | (1 << (6 - top)), 0));
         for (const { fret, bend } of notes) {
-          const effects = bend || spec.slide || spec.palmMute;
+          const grace = spec.grace;
+          const effects = bend || spec.slide || spec.palmMute || grace || spec.letRing;
           o.u8(0x20 | 0x10 | (effects ? 0x08 : 0));
           o.u8(spec.tieDestination ? 2 : 1).u8(VELOCITY[spec.dynamic ?? 'MF']).u8(fret).u8(0);
           if (effects) {
-            o.u8(bend ? 0x01 : 0, (spec.palmMute ? 0x02 : 0) | (spec.slide ? 0x08 : 0));
+            o.u8(
+              (bend ? 0x01 : 0) | (spec.letRing ? 0x08 : 0) | (grace ? 0x10 : 0),
+              (spec.palmMute ? 0x02 : 0) | (spec.slide ? 0x08 : 0),
+            );
             if (bend) {
               o.u8(1).i32(bend[0][1]).i32(bend.length);
               for (const [pos, value] of bend) o.i32(Math.round(pos * 60)).i32(value).u8(0);
+            }
+            if (grace) {
+              // Before the beat, joined to the main note with a hammer (transition 3).
+              o.u8(grace.fret, VELOCITY.MF, grace.hammer ? 3 : 1, DURATION[grace.value], 0);
             }
             if (spec.slide) o.u8(2);
           }
