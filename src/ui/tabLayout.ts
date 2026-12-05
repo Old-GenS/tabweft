@@ -7,8 +7,9 @@ export const TAB_STRING_SPACING = 16;
 export const TAB_LEFT_MARGIN = 30;
 export const TAB_BAR_PADDING = 16;
 const TAB_MIN_BAR_WIDTH = 110;
-const TAB_LABEL_ROOM = 66;
+const TAB_LABEL_ROOM = 78;
 const TAB_BOTTOM_ROOM = 60;
+export const RHYTHM_BAND = 36;
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 export interface TabStaff {
@@ -143,7 +144,10 @@ export interface TabBar {
   glyphs: TabGlyph[];
   labels: TabLabel[];
   bends: TabBendShape[];
+  /** The first rhythm voice's marks. */
   rhythm: TabRhythm;
+  /** The second rhythm voice's marks, one band lower, or null when the bar has one voice. */
+  rhythm2: TabRhythm | null;
   line: TabBarLine;
 }
 
@@ -338,25 +342,22 @@ function bendRuns(points: { pos: number; semis: number }[]): number {
 const LABEL_CHAR = 7.4;
 
 /**
- * Moves bend amount labels in one row apart: a label that would touch the one before it shifts
- * right by up to 10 px, and otherwise goes up to a second line.
+ * Puts bend amount labels in one row on up to three lines above the strings. Every label stays
+ * centred on its tip; a label takes the lowest line where it clears the labels already there, or,
+ * when all three are crowded, the line whose last label ends furthest left.
  */
 function spreadBendLabels(bars: TabBar[], top: number): void {
   const labels = bars.flatMap((bar) => bar.labels.filter((label) => label.kind === 'bend'))
     .sort((a, b) => a.x - b.x);
-  const rightEdge = [-Infinity, -Infinity];
+  const rightEdge = [-Infinity, -Infinity, -Infinity];
   for (const label of labels) {
     const half = (label.text.length * LABEL_CHAR) / 2;
-    let placed = false;
-    for (let level = 0; level < 2 && !placed; level += 1) {
-      const shift = Math.max(0, rightEdge[level] + 3 - (label.x - half));
-      if (shift <= (level === 0 ? 10 : Infinity)) {
-        label.x += shift;
-        label.y = top - 30 - 12 * level;
-        rightEdge[level] = label.x + half;
-        placed = true;
-      }
+    let level = rightEdge.findIndex((edge) => label.x - half >= edge + 3);
+    if (level < 0) {
+      level = rightEdge.indexOf(Math.min(...rightEdge));
     }
+    label.y = top - 30 - 12 * level;
+    rightEdge[level] = Math.max(rightEdge[level], label.x + half);
   }
 }
 
@@ -418,7 +419,7 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
 
   const strings = tuning.length;
   const contentWidth = Math.max(0, width - TAB_LEFT_MARGIN);
-  const rowHeight = TAB_LABEL_ROOM + (strings - 1) * TAB_STRING_SPACING + TAB_BOTTOM_ROOM;
+  const baseRowHeight = TAB_LABEL_ROOM + (strings - 1) * TAB_STRING_SPACING + TAB_BOTTOM_ROOM;
 
   // Split the bars into rows, keeping their natural widths until the row is stretched.
   const groups: { master: number; natural: number }[][] = [];
@@ -466,12 +467,18 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
     }
     const top = rowY + TAB_LABEL_ROOM;
     const bottom = top + (strings - 1) * TAB_STRING_SPACING;
+    // A bar with a second voice that has notes needs a band below the first; the row grows for it.
+    const secondBand = bars.some(({ master }) =>
+      (source.bars[master]?.voices ?? [])
+        .filter((voice) => voice.some((beat) => beat.notes.length > 0)).length > 1);
+    const height = baseRowHeight + (secondBand ? RHYTHM_BAND : 0);
     let x = TAB_LEFT_MARGIN;
     const laidOut = bars.map(({ master, natural }) => {
       const barWidth = natural * scale;
       const masterBar = score.masterBars[master];
       const bar = layoutBar(
         score, master, source.bars[master], masterBar, tuning, x, barWidth, rowIndex, top, bottom,
+        secondBand,
       );
       x += barWidth;
       return bar;
@@ -484,8 +491,8 @@ export function layoutTab(score: GpScore, track: number, staff: number, width: n
       kind: 'string',
       anchor: 'end',
     }));
-    rows.push({ y: rowY, height: rowHeight, top, bottom, bars: laidOut, names });
-    rowY += rowHeight;
+    rows.push({ y: rowY, height, top, bottom, bars: laidOut, names });
+    rowY += height;
   });
 
   return { width, height: rowY, rows };
@@ -502,6 +509,7 @@ function layoutBar(
   row: number,
   top: number,
   bottom: number,
+  secondBand: boolean,
 ): TabBar {
   const strings = tuning.length;
   const metrics = barMetrics(bar, masterBar, strings);
@@ -615,14 +623,23 @@ function layoutBar(
       if (pmAt.has(key)) continue;
       pmAt.add(key);
       labels.push({
-        x: position.x, y: bottom + 54, text: 'PM', kind: 'pm', anchor: 'middle',
+        x: position.x,
+        y: bottom + 54 + (secondBand ? RHYTHM_BAND : 0),
+        text: 'PM',
+        kind: 'pm',
+        anchor: 'middle',
       });
     }
   }
 
-  // Rhythm marks come from the first voice with any beat; the tab view does not mark other voices.
-  const rhythmVoice = voices.find((views) => views.length > 0);
-  const rhythm = layoutRhythm(rhythmVoice ?? [], masterBar, slotX, bottom);
+  // The first two voices with notes get rhythm marks, the second one band lower; a voice of only
+  // rests is not marked (unless the bar has no notes at all). A third or later voice is not marked.
+  const withNotes = voices.filter((views) => views.some((view) => view.beat.notes.length > 0));
+  const rhythmVoices = withNotes.length ? withNotes : voices.filter((views) => views.length > 0);
+  const rhythm = layoutRhythm(rhythmVoices[0] ?? [], masterBar, slotX, bottom);
+  const rhythm2 = rhythmVoices[1]
+    ? layoutRhythm(rhythmVoices[1], masterBar, slotX, bottom + RHYTHM_BAND)
+    : null;
 
   const line: TabBarLine = {
     start: masterBar?.repeatStart ? '|:' : 'plain',
@@ -634,7 +651,7 @@ function layoutBar(
   ];
   if (masterBar?.section) {
     barLabels.push({
-      x: x + 2, y: top - 54, text: masterBar.section, kind: 'section', anchor: 'start',
+      x: x + 2, y: top - 66, text: masterBar.section, kind: 'section', anchor: 'start',
     });
   }
   const previous = master > 0 ? score.masterBars[master - 1] : undefined;
@@ -662,7 +679,7 @@ function layoutBar(
     .map((tick) => ({ tick, x: slotX.get(tick)!.x }));
 
   return {
-    master, x, width, row, ticks, beats, glyphs, labels, bends, rhythm, line,
+    master, x, width, row, ticks, beats, glyphs, labels, bends, rhythm, rhythm2, line,
   };
 }
 

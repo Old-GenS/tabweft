@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readGuitarPro } from '../src/index.ts';
 import type { GpBeat, GpMasterBar, GpNote, GpScore } from '../src/gp/model.ts';
 import {
-  cursorAt, layoutTab, tabStaves, type TabBar, type TabGlyph, type TabLayout,
+  cursorAt, layoutTab, RHYTHM_BAND, tabStaves, type TabBar, type TabGlyph, type TabLayout,
 } from '../src/ui/tabLayout.ts';
 
 const demo = new Uint8Array(readFileSync(new URL('../public/demo.gp', import.meta.url)));
@@ -79,7 +79,7 @@ const masterBar = (num = 4, den = 4): GpMasterBar => ({
   minor: false,
 });
 
-const rhythmScore = (bars: GpBeat[][], num = 4, den = 4): GpScore => ({
+const voiceScore = (bars: GpBeat[][][], num = 4, den = 4): GpScore => ({
   title: '',
   artist: '',
   album: '',
@@ -95,10 +95,13 @@ const rhythmScore = (bars: GpBeat[][], num = 4, den = 4): GpScore => ({
     staves: [{
       tuning: [40, 45, 50, 55, 59, 64],
       capo: 0,
-      bars: bars.map((voices) => ({ voices: [voices] })),
+      bars: bars.map((voices) => ({ voices })),
     }],
   }],
 });
+
+const rhythmScore = (bars: GpBeat[][], num = 4, den = 4): GpScore =>
+  voiceScore(bars.map((beats) => [beats]), num, den);
 
 describe('tab layout', () => {
   it('lists the fretted staves and skips drums', () => {
@@ -268,5 +271,59 @@ describe('tab rhythm', () => {
     expect(withRest.rhythm.rests).toHaveLength(1);
     expect(withRest.rhythm.beams.filter((beam) => beam.level === 1)).toHaveLength(1);
     expect(withRest.rhythm.flags.length).toBeGreaterThan(0);
+  });
+
+  it('draws the second voice in a band below the first', () => {
+    const quarters = [0, 1, 2, 3].map((fret) => beat(960, 4, [note(fret, 0)]));
+    const second = [
+      beat(1920, 2, [note(5, 1)]),
+      beat(960, 4, [note(6, 1)]),
+      beat(960, 4, [note(7, 1)]),
+    ];
+    const two = layoutTab(voiceScore([[quarters, second]]), 0, 0, 700);
+    const one = layoutTab(voiceScore([[quarters]]), 0, 0, 700);
+    const twoBar = bar(two, 0);
+    expect(twoBar.rhythm2).not.toBeNull();
+    expect(twoBar.rhythm2!.stems).toHaveLength(3);
+    for (const stem of twoBar.rhythm2!.stems) {
+      const first = twoBar.rhythm.stems.find((candidate) => candidate.x === stem.x);
+      expect(first).toBeDefined();
+      expect(stem.y1 - first!.y1).toBe(RHYTHM_BAND);
+    }
+    expect(two.rows[0].height - one.rows[0].height).toBe(RHYTHM_BAND);
+  });
+
+  it('does not mark a second voice that has only rests', () => {
+    const quarters = [0, 1, 2, 3].map((fret) => beat(960, 4, [note(fret, 0)]));
+    const rests = [0, 1, 2, 3].map(() => beat(960, 4, []));
+    const laid = layoutTab(voiceScore([[quarters, rests]]), 0, 0, 700);
+    const one = layoutTab(voiceScore([[quarters]]), 0, 0, 700);
+    expect(bar(laid, 0).rhythm2).toBeNull();
+    expect(bar(laid, 0).rhythm.rests).toHaveLength(0);
+    expect(laid.rows[0].height).toBe(one.rows[0].height);
+  });
+
+  it('gives a one-voice bar no second band and no extra height', () => {
+    const one = layoutTab(rhythmScore([[beat(3840, 1, [note(0, 0)])]]), 0, 0, 700);
+    for (const row of one.rows) {
+      for (const item of row.bars) expect(item.rhythm2).toBeNull();
+      expect(row.height).toBe((row.top - row.y) + (row.bottom - row.top) + 60);
+    }
+  });
+});
+
+describe('tab bend labels', () => {
+  it('keeps crowded labels on their tips, on separate lines', () => {
+    const bent = (fret: number): GpBeat => beat(960, 4, [note(fret, 0, {
+      bend: { points: [{ pos: 0, semis: 0 }, { pos: 1, semis: 2 }] },
+    })]);
+    const of = layoutTab(voiceScore([[[bent(0), bent(1), bent(2)]]]), 0, 0, 60);
+    const item = bar(of, 0);
+    const labels = item.labels.filter((label) => label.kind === 'bend');
+    expect(labels).toHaveLength(3);
+    expect(new Set(labels.map((label) => label.y)).size).toBe(3);
+    for (const label of labels) {
+      expect(item.bends.some((shape) => shape.kind === 'arrow' && shape.x === label.x)).toBe(true);
+    }
   });
 });

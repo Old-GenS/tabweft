@@ -51,11 +51,30 @@ try {
   })()`);
   check(tab.rows > 0 || tab.empty, `tab view shows ${tab.rows} row(s)`);
 
+  const songBars = await ev(`window.tabweft.song.bars.length`);
+  const songSeconds = await ev(`(() => {
+    const song = window.tabweft.song;
+    return window.tabweft.tickToSeconds(song, song.totalTicks);
+  })()`);
+  // Short files would end before the later checks; loop them so playback continues throughout.
+  if (songSeconds < 12) {
+    await ev(`(() => {
+      document.getElementById('loop-from').value = '1';
+      document.getElementById('loop-to').value = '${songBars}';
+      const on = document.getElementById('loop-on');
+      on.checked = true;
+      on.dispatchEvent(new Event('change'));
+    })()`);
+  }
+  const playWait = Math.min(2500, Math.max(200, Math.round(songSeconds * 700)));
   await ev(`document.getElementById('play').click()`);
-  await sleep(2500);
+  await sleep(playWait);
   const state = await ev(`(() => { const e = window.tabweft.engine; return { playing: e.playing, position: e.position, level: Math.max(...e.levels()) }; })()`);
   check(state.playing, 'plays after Play');
-  check(state.position > 1, `position moves (${state.position.toFixed(2)} s)`);
+  check(
+    state.position > Math.min(1, songSeconds * 0.5),
+    `position moves (${state.position.toFixed(2)} s)`,
+  );
   check(state.level > 0.001, `makes sound (level ${state.level.toFixed(4)})`);
   const cursorA = await ev(`document.querySelector('.tab-cursor-line')?.getAttribute('x1') ?? ''`);
   await sleep(500);
@@ -95,12 +114,14 @@ try {
     const conv = window.tabweft.conversion;
     const song = window.tabweft.song;
     const engine = window.tabweft.engine;
+    const lastBar = Math.max(...conv.barSource) - 1;
+    if (lastBar === 0) return { skipped: true };
     const position = engine.position;
     let current = 0;
     for (let i = 0; i < song.bars.length; i += 1) {
       if (window.tabweft.tickToSeconds(song, song.bars[i].startTick) <= position) current = i;
     }
-    const written = 3;
+    const written = Math.min(3, lastBar);
     let found = -1;
     for (let i = current + 1; i < conv.barSource.length; i += 1) {
       if (conv.barSource[i] === written + 1) { found = i; break; }
@@ -115,10 +136,14 @@ try {
     if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     return { clicked: !!el, expected, actual: engine.position };
   })()`);
-  check(
-    seeked.clicked && seeked.expected !== null && Math.abs(seeked.actual - seeked.expected) < 0.1,
-    `clicking a tab bar seeks (${seeked.actual.toFixed(2)} s, expected ${seeked.expected?.toFixed(2)})`,
-  );
+  if (seeked.skipped) {
+    console.log('skip clicking a tab bar seeks (one bar)');
+  } else {
+    check(
+      seeked.clicked && seeked.expected !== null && Math.abs(seeked.actual - seeked.expected) < 0.1,
+      `clicking a tab bar seeks (${seeked.actual.toFixed(2)} s, expected ${seeked.expected?.toFixed(2)})`,
+    );
+  }
   if (shots) await page.screenshot(`${shots}/desktop.png`);
 
   await ev(`(() => { const s = document.getElementById('speed'); s.value = '50'; s.dispatchEvent(new Event('change')); })()`);
@@ -141,29 +166,49 @@ try {
     const engine = window.tabweft.engine;
     const before = engine.song;
     const select = document.querySelector('#tracks select');
-    select.value = 'crunch-guitar';
+    if (!select) return null;
+    const li = select.closest('li');
+    const index = [...document.querySelectorAll('#tracks li')].indexOf(li);
+    const option = [...select.options].find((candidate) => candidate.value !== select.value);
+    if (!option) return null;
+    select.value = option.value;
     select.dispatchEvent(new Event('change'));
-    return { changed: select.value, same: engine.song === before };
+    return { changed: option.value, index, same: engine.song === before };
   })()`);
-  await sleep(800);
-  const soundState = await ev(`(() => {
-    const track = window.tabweft.conversion.tracks.find((t) => t.id === 'clean-guitar');
-    const line = window.tabweft.conversion.text.split('\\n').find((l) => l.startsWith('track clean-guitar '));
-    return { patch: track?.patch, line, same: window.tabweft.engine.song === window.tabweft.song, playing: window.tabweft.engine.playing };
-  })()`);
-  check(sound.changed === 'crunch-guitar' && soundState.patch === 'crunch-guitar', 'Sound menu picks crunch-guitar');
-  check(/inst=bank:crunch-guitar(\s|$)/.test(soundState.line ?? ''), `converted guitar line has the chosen sound`);
-  check(!sound.same, 'a sound change reloads the song');
-  check(soundState.playing, 'keeps playing after a sound change');
+  if (!sound) {
+    console.log('skip Sound menu (no guitar or bass track)');
+  } else {
+    await sleep(800);
+    const soundState = await ev(`(() => {
+      const track = window.tabweft.conversion.tracks[${sound.index}];
+      const line = window.tabweft.conversion.text.split('\\n')
+        .find((l) => l.startsWith('track ' + track.id + ' '));
+      return {
+        patch: track.patch,
+        line,
+        same: window.tabweft.engine.song === window.tabweft.song,
+        playing: window.tabweft.engine.playing,
+      };
+    })()`);
+    check(soundState.patch === sound.changed, `Sound menu picks ${sound.changed}`);
+    check(
+      new RegExp(`inst=bank:${sound.changed}(\\s|$)`).test(soundState.line ?? ''),
+      'converted guitar line has the chosen sound',
+    );
+    check(!sound.same, 'a sound change reloads the song');
+    check(soundState.playing, 'keeps playing after a sound change');
+  }
 
+  const loopFrom = songBars >= 3 ? 2 : 1;
+  const loopTo = songBars >= 3 ? 3 : songBars;
   await ev(`(() => {
-    document.getElementById('loop-from').value = '2';
-    document.getElementById('loop-to').value = '3';
+    document.getElementById('loop-from').value = '${loopFrom}';
+    document.getElementById('loop-to').value = '${loopTo}';
     const on = document.getElementById('loop-on'); on.checked = true; on.dispatchEvent(new Event('change'));
   })()`);
   await sleep(300);
   const loop = await ev(`window.tabweft.engine.loop && [window.tabweft.engine.loop.fromBar, window.tabweft.engine.loop.toBar]`);
-  check(loop && loop[0] === 2 && loop[1] === 3, `loop set to bars ${loop}`);
+  check(loop && loop[0] === loopFrom && loop[1] === loopTo, `loop set to bars ${loop}`);
 
   await ev(`document.getElementById('play').click()`);
   await sleep(300);

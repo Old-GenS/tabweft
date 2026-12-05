@@ -3,7 +3,8 @@
 
 import {
   cursorAt, TAB_LEFT_MARGIN, TAB_STRING_SPACING,
-  type TabBar, type TabBendShape, type TabLayout, type TabLabel, type TabRest, type TabRow,
+  type TabBendShape, type TabLayout, type TabLabel, type TabRest,
+  type TabRhythm, type TabRow,
 } from './tabLayout.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -107,8 +108,7 @@ function drawRest(parent: SVGElement, rest: TabRest): void {
   }
 }
 
-function drawRhythm(parent: SVGElement, bar: TabBar): void {
-  const rhythm = bar.rhythm;
+function drawRhythm(parent: SVGElement, rhythm: TabRhythm): void {
   for (const stem of rhythm.stems) {
     line(parent, stem.x, stem.y1, stem.x, stem.y2, 'tab-rhythm-stem');
   }
@@ -197,7 +197,8 @@ function drawRow(layout: TabLayout, row: TabRow, index: number): SVGSVGElement {
 
   for (const bar of row.bars) {
     for (const bend of bar.bends) drawBends(svg, bend);
-    drawRhythm(svg, bar);
+    drawRhythm(svg, bar.rhythm);
+    if (bar.rhythm2) drawRhythm(svg, bar.rhythm2);
     for (const glyph of bar.glyphs) {
       const fontSize = glyph.small ? 11 : 14;
       const boxWidth = Math.max(10, glyph.text.length * (glyph.small ? 6.8 : 8.6) + 4);
