@@ -205,6 +205,13 @@ function renderTracks(): void {
         renderTracks();
       });
       li.append(select);
+    } else {
+      // Tracks without a Sound menu show their instrument in the same column, so sliders line up.
+      const meta = Object.assign(document.createElement('span'), {
+        className: 'meta',
+        textContent: `${t.patch.replace(/-/g, ' ')} · ${t.role}`,
+      });
+      li.append(meta);
     }
     const volume = Object.assign(document.createElement('input'), {
       type: 'range',
@@ -220,13 +227,6 @@ function renderTracks(): void {
       applyVolume();
     });
     li.append(volume);
-    if (t.sounds.length === 0) {
-      const meta = Object.assign(document.createElement('span'), {
-        className: 'meta',
-        textContent: `${t.patch.replace(/-/g, ' ')} · ${t.role}`,
-      });
-      li.append(meta);
-    }
     return li;
   }));
 }
