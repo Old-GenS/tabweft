@@ -11,11 +11,16 @@
 // their time signature (played as extra bars of the same length). Vibrato, harmonics, tremolo
 // picking and lyrics are not played.
 
-import { INSTRUMENTS, midiName, PATCH_LOUDNESS, ROLE_RANGES, type PitchedRole, type Role, type StyleId } from 'toneweft';
+import {
+  midiName, PATCH_LOUDNESS, ROLE_RANGES, type PitchedRole, type Role, type StyleId,
+} from 'toneweft';
 import type { GpBeat, GpNote, GpScore, GpTrack } from '../gp/model.ts';
 import { bendSpans, type BendSpan } from './bends.ts';
 import { DURATIONS, MIN_TICKS, snap, spell } from './durations.ts';
-import { drumName, isBassTrack, patchFor, soundChoicesFor } from './instruments.ts';
+import {
+  drumName, isBassTrack, patchFor, patchOctave, soundChoicesFor, soundGroupsFor,
+  type SoundGroup,
+} from './instruments.ts';
 import { playOrder } from './repeats.ts';
 
 export interface ConvertOptions {
@@ -40,8 +45,10 @@ export interface TrackInfo {
   patch: string;
   role: Role;
   notes: number;
-  /** The bank instrument ids this track's Sound menu offers; empty means no menu. */
+  /** The bank instrument ids this track's Sound menu offers, flattened in menu order. */
   sounds: string[];
+  /** The same ids grouped for the menu, each group labelled by family or short list. */
+  soundGroups: SoundGroup[];
   /** The track's gain before the page's volume slider, matched to its role's loudness (up to 4). */
   defaultVol: number;
 }
@@ -112,12 +119,6 @@ function slug(name: string): string {
 function trackId(name: string): string {
   const id = slug(name) || 'track';
   return /^[a-z]/.test(id) ? id : `track-${id}`;
-}
-
-/** How many octaves a bank patch sounds away from the written note (a plucked string at -1). */
-function patchOctave(patch: string): number {
-  const p = INSTRUMENTS[patch] as { kind?: string; string?: { octave?: number } } | undefined;
-  return p && p.kind === 'synth' ? (p.string?.octave ?? 0) : 0;
 }
 
 function barTicks(num: number, den: number): number {
@@ -248,6 +249,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
     let id = baseId;
     for (let k = 2; usedIds.has(id); k += 1) id = `${baseId}-${k}`;
     const defaultPatch = patchFor(lane.track);
+    const soundGroups = soundGroupsFor(lane.track);
     const sounds = soundChoicesFor(lane.track);
     const wanted = options.patches?.get(id);
     const patch = wanted !== undefined && sounds.includes(wanted) ? wanted : defaultPatch;
@@ -808,6 +810,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       role,
       notes: flat.filter((e) => !e.rest && !e.tieFrom).length,
       sounds,
+      soundGroups,
       defaultVol,
     });
   }

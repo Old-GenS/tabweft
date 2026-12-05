@@ -2,8 +2,14 @@
 // Toneweft's drum names, and lists the sounds a track can be switched to. The choice uses the
 // track's General MIDI program first and Guitar Pro's instrument type second.
 
-import { INSTRUMENTS } from 'toneweft';
+import { FAMILIES, INSTRUMENTS } from 'toneweft';
 import type { GpTrack } from '../gp/model.ts';
+
+/** One labelled group of bank instrument ids in a track's Sound menu. */
+export interface SoundGroup {
+  label: string;
+  ids: string[];
+}
 
 /** The bank instrument id for a track (used as `inst=bank:<id>`). */
 export function patchFor(track: GpTrack): string {
@@ -21,7 +27,8 @@ export function patchFor(track: GpTrack): string {
     if (p === 25) return 'acoustic-guitar';
     if (p <= 27) return 'clean-electric';
     if (p === 28) return 'muted-pluck';
-    if (p <= 30) return 'crunch-guitar';
+    if (p === 29) return 'crunch-guitar';
+    if (p === 30) return 'guitar-wall';
     if (p === 31) return 'clean-guitar';
     if (p === 32) return 'string-bass';
     if (p === 33) return 'round-bass';
@@ -72,6 +79,7 @@ export const GUITAR_SOUNDS: string[] = [
   'clean-guitar',
   'crunch-guitar',
   'guitar-wall',
+  'power-chords',
   'fuzz-lead',
   'shimmer-guitar',
   'acoustic-guitar',
@@ -92,15 +100,97 @@ export const BASS_SOUNDS: string[] = [
   'triangle-bass',
 ].filter((id) => id in INSTRUMENTS);
 
+/** The family groups below a track's short list, minus ids already shown in an earlier group. */
+const FAMILY_GROUPS: { label: string; family: Record<string, unknown> }[] = [
+  { label: 'Leads', family: FAMILIES.leads },
+  { label: 'Keys & plucks', family: FAMILIES.keys },
+  { label: 'Pads & strings', family: FAMILIES.pads },
+  { label: 'Basses', family: FAMILIES.basses },
+];
+
+/** The ids of one family that exist in the bank and have not been shown yet. */
+function familyIds(family: Record<string, unknown>, shown: Set<string>): string[] {
+  return Object.keys(family).filter((id) => id in INSTRUMENTS && !shown.has(id));
+}
+
+/** The family groups, each minus the ids shown before it. Empty groups are left out. */
+function familyGroups(shown: Set<string>): SoundGroup[] {
+  const groups: SoundGroup[] = [];
+  for (const { label, family } of FAMILY_GROUPS) {
+    const ids = familyIds(family, shown);
+    if (!ids.length) continue;
+    groups.push({ label, ids });
+    for (const id of ids) shown.add(id);
+  }
+  return groups;
+}
+
+/** Puts a track's automatic patch in its groups if no group already holds it. */
+function includeAutomatic(groups: SoundGroup[], patch: string): SoundGroup[] {
+  if (groups.some((group) => group.ids.includes(patch))) return groups;
+  groups[0]?.ids.push(patch);
+  return groups;
+}
+
 /**
- * The bank instruments a track's Sound menu offers: none for drums, the bass sounds for a bass,
- * the guitar sounds for a guitar, and none for anything else, which keeps its automatic sound.
+ * The Sound menu's groups for a track: every kit for drums, its short guitar or bass list and then
+ * Toneweft's families for a guitar or bass, and Toneweft's families for any other pitched track,
+ * with the family holding its automatic patch first. Every id appears once.
  */
+export function soundGroupsFor(track: GpTrack): SoundGroup[] {
+  const automatic = patchFor(track);
+  if (track.drums) {
+    const ids = Object.keys(FAMILIES.kits).filter((id) => id in INSTRUMENTS);
+    return ids.length ? [{ label: 'Kits', ids }] : [];
+  }
+  if (isBassTrack(track)) {
+    const shown = new Set(BASS_SOUNDS);
+    const groups = [
+      { label: 'Basses', ids: [...BASS_SOUNDS] },
+      ...familyGroups(shown).map((group) =>
+        (group.label === 'Basses' ? { ...group, label: 'More basses' } : group)),
+    ];
+    return includeAutomatic(groups, automatic);
+  }
+  if (GUITAR_SOUNDS.includes(automatic) || isGuitarTrack(track)) {
+    const shown = new Set(GUITAR_SOUNDS);
+    const groups = [
+      { label: 'Guitars', ids: [...GUITAR_SOUNDS] },
+      ...familyGroups(shown),
+    ];
+    return includeAutomatic(groups, automatic);
+  }
+  const groups = familyGroups(new Set());
+  // The family with the track's automatic sound leads the menu.
+  const first = groups.findIndex((group) => group.ids.includes(automatic));
+  if (first > 0) groups.unshift(groups.splice(first, 1)[0]);
+  return includeAutomatic(groups, automatic);
+}
+
+/** The flattened, de-duplicated bank instruments a track's Sound menu offers. */
 export function soundChoicesFor(track: GpTrack): string[] {
-  if (track.drums) return [];
-  if (isBassTrack(track)) return BASS_SOUNDS;
-  if (GUITAR_SOUNDS.includes(patchFor(track)) || isGuitarTrack(track)) return GUITAR_SOUNDS;
-  return [];
+  return [...new Set(soundGroupsFor(track).flatMap((group) => group.ids))];
+}
+
+/**
+ * How many octaves a bank patch sounds away from the written note: a plucked string's octave, or
+ * the octave of a synth patch's loudest oscillator (the first on a tie). Kits and samples play at
+ * the written pitch.
+ */
+export function patchOctave(patch: string): number {
+  const p = INSTRUMENTS[patch] as {
+    kind?: string;
+    oscs?: { octave: number; level: number }[];
+    string?: { octave?: number };
+    sample?: { octave?: number };
+  } | undefined;
+  if (!p || p.kind !== 'synth') return 0;
+  if (p.string) return p.string.octave ?? 0;
+  let loudest: { octave: number; level: number } | undefined;
+  for (const osc of p.oscs ?? []) {
+    if (!loudest || osc.level > loudest.level) loudest = osc;
+  }
+  return loudest?.octave ?? 0;
 }
 
 /** The display name of a bank instrument: its own name, or a title-cased id as a fallback. */

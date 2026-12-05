@@ -162,7 +162,7 @@ describe('bend conversion', () => {
       beat(3840, [note(60, { bend: bend([point(0, 0), point(1, 2)]) })]),
     ]));
     expect(guitarLine(result.text)).toMatch(/\/64t\^\^/);
-    expect(guitarLine(result.text)).not.toContain(' C#4/4 ');
+    expect(guitarLine(result.text)).not.toContain(' C#5/4 ');
     parses(result.text);
   });
 
@@ -183,8 +183,8 @@ describe('bend conversion', () => {
       beat(1920, []),
     ]));
     const line = guitarLine(result.text);
-    expect(line).toMatch(/\/32t~ D4\/4/);
-    expect(line).not.toMatch(/\/32t~ D4\/4\^/);
+    expect(line).toMatch(/\/32t~ D5\/4/);
+    expect(line).not.toMatch(/\/32t~ D5\/4\^/);
     parses(result.text);
     const parsed = parseSong(result.text);
     if (parsed.ok) expect(parsed.song.tracks[0].notes).toHaveLength(1);
@@ -196,7 +196,7 @@ describe('bend conversion', () => {
       beat(960, [note(60, { tieDestination: true, bend: bend([point(0, 2), point(1, 2)]) })]),
       beat(1920, []),
     ]));
-    expect(guitarLine(result.text)).toMatch(/\/32t~ D4\/4/);
+    expect(guitarLine(result.text)).toMatch(/\/32t~ D5\/4/);
     parses(result.text);
     const parsed = parseSong(result.text);
     if (parsed.ok) expect(parsed.song.tracks[0].notes).toHaveLength(1);
@@ -208,7 +208,7 @@ describe('bend conversion', () => {
       beat(1920, []),
     ]));
     expect(result.warnings).not.toContain('1 bend on chords is not played.');
-    expect(guitarLine(result.text)).toMatch(/\[C4 E4\]\/64t\^\^/);
+    expect(guitarLine(result.text)).toMatch(/\[C5 E5\]\/64t\^\^/);
     expect(guitarLine(result.text)).toMatch(/\[[^\]]+ [^\]]+\]/);
     parses(result.text);
   });
@@ -218,7 +218,7 @@ describe('bend conversion', () => {
       beat(1920, [note(69, { bend: bend([point(0, 0), point(1, 2)]) }), note(71)]),
       beat(1920, []),
     ]));
-    expect(guitarLine(result.text)).toContain('[B4 B4]');
+    expect(guitarLine(result.text)).toContain('[B5 B5]');
     parses(result.text);
   });
 });

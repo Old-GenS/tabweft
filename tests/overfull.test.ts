@@ -107,10 +107,10 @@ describe('overfull bars', () => {
       quarter(60), quarter(62), quarter(64), beat(1920, [note(65)]), quarter(67),
     ])));
     expect(result.barSpan.map((span) => span.parts)).toEqual([2, 2]);
-    expect(result.text).toMatch(/F4\/4~/);
+    expect(result.text).toMatch(/F5\/4~/);
     const song = parses(result.text);
     // The split pieces are one sounding note.
-    expect(song.tracks[0].notes.filter((n) => n.pitches[0] === 65)).toHaveLength(1);
+    expect(song.tracks[0].notes.filter((n) => n.pitches[0] === 77)).toHaveLength(1);
   });
 
   it('keeps a tempo change and a section on the first part', () => {
@@ -162,10 +162,10 @@ describe('grace notes', () => {
       quarter(60), graceBeat(62), quarter(64), beat(1920, []),
     ])));
     const song = parses(result.text);
-    const before = song.tracks[0].notes.filter((n) => n.pitches[0] === 60);
+    const before = song.tracks[0].notes.filter((n) => n.pitches[0] === 72);
     expect(before.reduce((sum, n) => sum + n.ticks, 0)).toBe(840);
-    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 62)!;
-    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 64)!;
+    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 74)!;
+    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 76)!;
     expect(main.tick - grace.tick).toBe(120);
     expect(grace.velocity).toBe(78);
   });
@@ -175,8 +175,8 @@ describe('grace notes', () => {
       graceBeat(62), quarter(64), beat(2880, []),
     ])));
     const song = parses(result.text);
-    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 62)!;
-    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 64)!;
+    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 74)!;
+    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 76)!;
     expect(grace.tick).toBe(0);
     expect(main.tick).toBe(120);
     expect(main.ticks).toBe(840);
@@ -187,8 +187,8 @@ describe('grace notes', () => {
       quarter(60), graceBeat(62, { graceOnBeat: true }), quarter(64), beat(1920, []),
     ])));
     const song = parses(result.text);
-    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 62)!;
-    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 64)!;
+    const grace = song.tracks[0].notes.find((n) => n.pitches[0] === 74)!;
+    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 76)!;
     expect(grace.tick).toBe(960);
     expect(main.tick).toBe(1080);
     expect(main.ticks).toBe(840);
@@ -198,7 +198,7 @@ describe('grace notes', () => {
     const grace = graceBeat(62);
     grace.notes[0].hammer = true;
     const result = convert(makeScore(single([quarter(60), grace, quarter(64), beat(1920, [])])));
-    expect(result.text).toContain('D4/32^');
+    expect(result.text).toContain('D5/32^');
     parses(result.text);
   });
 
@@ -207,11 +207,11 @@ describe('grace notes', () => {
       quarter(60), graceBeat(62), graceBeat(63), quarter(64), beat(1920, []),
     ])));
     const song = parses(result.text);
-    const before = song.tracks[0].notes.filter((n) => n.pitches[0] === 60);
+    const before = song.tracks[0].notes.filter((n) => n.pitches[0] === 72);
     expect(before.reduce((sum, n) => sum + n.ticks, 0)).toBe(720);
-    const first = song.tracks[0].notes.find((n) => n.pitches[0] === 62)!;
-    const second = song.tracks[0].notes.find((n) => n.pitches[0] === 63)!;
-    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 64)!;
+    const first = song.tracks[0].notes.find((n) => n.pitches[0] === 74)!;
+    const second = song.tracks[0].notes.find((n) => n.pitches[0] === 75)!;
+    const main = song.tracks[0].notes.find((n) => n.pitches[0] === 76)!;
     expect(main.tick - second.tick).toBe(120);
     expect(second.tick - first.tick).toBe(120);
   });
@@ -239,9 +239,9 @@ describe('let ring', () => {
       beat(480, [note(50, { string: 2, fret: 0 })]),
       beat(960, []),
     ])));
-    expect(result.text).toContain('E2/8=/2');
-    expect(result.text).toContain('A2/8=/2');
-    expect(result.text).toContain('D3/8=/2');
+    expect(result.text).toContain('E3/8=/2');
+    expect(result.text).toContain('A3/8=/2');
+    expect(result.text).toContain('D4/8=/2');
     parses(result.text);
   });
 
@@ -260,7 +260,7 @@ describe('let ring', () => {
       beat(960, [note(40, { string: 0, fret: 0, letRing: true, palmMute: true })]),
       beat(2880, []),
     ])));
-    expect(result.text).toContain("E2/4'");
+    expect(result.text).toContain("E3/4'");
     expect(barsOf(result.text)).not.toMatch(/=\//);
     parses(result.text);
   });

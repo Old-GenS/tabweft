@@ -11,10 +11,11 @@ Live: https://old-gens.github.io/tabweft/
 
 - Opens Guitar Pro 7 and 8 files (`.gp`) and Guitar Pro 3, 4, 5 and 6 files (`.gp3`, `.gp4`,
   `.gp5`, `.gpx`) by file picker or drag and drop, plus a built-in example.
-- Plays every track in Toneweft's `studio` style, with a master volume, a track list to mute parts
-  and set each track's volume, a Sound menu on every guitar and bass track (Toneweft's bank
-  instruments), a speed control from 25% to 150%, a seek bar showing the bar and section, and a bar
-  loop. Volume, mute and sound choices are remembered in the browser for each file.
+- Plays every track in Toneweft's `studio` style, with a master volume, a track list to mute parts,
+  set each track's volume and pick any pitched bank instrument for it (guitar and bass tracks keep
+  their short list first, then every sound is grouped by Toneweft family; drum tracks pick a kit),
+  a speed control from 25% to 150%, a seek bar showing the bar and section, and a bar loop. Volume,
+  mute and sound choices are remembered in the browser for each file.
 - Draws the chosen fretted track as tablature, nearly the full window width and tall enough to show
   the coming bars: string lines and fret numbers, bends as arrows, grace notes, palm-mute and
   let-ring marks, note rhythms with stems, beams and tuplets, bar numbers, sections, time

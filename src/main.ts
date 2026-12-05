@@ -192,27 +192,25 @@ function renderTracks(): void {
     const name = Object.assign(document.createElement('span'), { className: 'name', textContent: t.name });
     label.append(box, name);
     li.append(label);
-    if (t.sounds.length > 0) {
-      const select = document.createElement('select');
-      select.className = 'sound';
-      select.setAttribute('aria-label', `${t.name} sound`);
-      const current = patches.get(t.id) ?? t.patch;
-      for (const id of t.sounds) select.add(new Option(soundName(id), id, id === current, id === current));
-      select.addEventListener('change', () => {
-        patches.set(t.id, select.value);
-        saveTrack(t.id);
-        rebuild({ seconds: position(), speed });
-        renderTracks();
-      });
-      li.append(select);
-    } else {
-      // Tracks without a Sound menu show their instrument in the same column, so sliders line up.
-      const meta = Object.assign(document.createElement('span'), {
-        className: 'meta',
-        textContent: `${t.patch.replace(/-/g, ' ')} · ${t.role}`,
-      });
-      li.append(meta);
+    const select = document.createElement('select');
+    select.className = 'sound';
+    select.setAttribute('aria-label', `${t.name} sound`);
+    const current = patches.get(t.id) ?? t.patch;
+    for (const group of t.soundGroups) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group.label;
+      for (const id of group.ids) {
+        optgroup.append(new Option(soundName(id), id, id === current, id === current));
+      }
+      select.append(optgroup);
     }
+    select.addEventListener('change', () => {
+      patches.set(t.id, select.value);
+      saveTrack(t.id);
+      rebuild({ seconds: position(), speed });
+      renderTracks();
+    });
+    li.append(select);
     const volume = Object.assign(document.createElement('input'), {
       type: 'range',
       min: '0',

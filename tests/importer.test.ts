@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { convert } from '../src/convert/toSong.ts';
 import { DURATIONS, spell } from '../src/convert/durations.ts';
 import {
-  BASS_SOUNDS, drumName, GUITAR_SOUNDS, patchFor, soundChoicesFor,
+  BASS_SOUNDS, drumName, GUITAR_SOUNDS, patchFor, soundChoicesFor, soundGroupsFor,
 } from '../src/convert/instruments.ts';
 import { PATCH_LOUDNESS } from 'toneweft';
 import { playOrder } from '../src/convert/repeats.ts';
@@ -109,14 +109,14 @@ describe('demo.gp', () => {
 
   it('writes ties, bends, slides, palm mutes, triplets and drums', async () => {
     const { text: song } = convert(await readGuitarPro(demo));
-    expect(song).toContain('D3/2~ D3/4');
-    expect(song).toContain('A3/64t^^ B3/16~ B3/4t~ B3/64t');
-    expect(song).toContain('A3/4^ B3/4');
-    expect(song).toContain('B2/64t^^ C#3-22c/8^^ C#3/64~ C#3/2t~ C#3/64~ C#3/4');
-    expect(song).toContain('B2/64t^^ C#3/16^^ B2+20c/16.^^ B2/64t~ B2/16~ B2/64t');
-    expect(song).toContain('[E3 A3]/64t^^ [F#3-22c A3]/8^^ [F#3 A3]/64~ [F#3 A3]/2t~ [F#3 A3]/64');
-    expect(song).toContain("E2/8'");
-    expect(song).toContain('B3/8t');
+    expect(song).toContain('D4/2~ D4/4');
+    expect(song).toContain('A4/64t^^ B4/16~ B4/4t~ B4/64t');
+    expect(song).toContain('A4/4^ B4/4');
+    expect(song).toContain('B3/64t^^ C#4-22c/8^^ C#4/64~ C#4/2t~ C#4/64~ C#4/4');
+    expect(song).toContain('B3/64t^^ C#4/16^^ B3+20c/16.^^ B3/64t~ B3/16~ B3/64t');
+    expect(song).toContain('[E4 A4]/64t^^ [F#4-22c A4]/8^^ [F#4 A4]/64~ [F#4 A4]/2t~ [F#4 A4]/64');
+    expect(song).toContain("E3/8'");
+    expect(song).toContain('B4/8t');
     expect(song).toContain('[k h]/8');
   });
 
@@ -149,9 +149,9 @@ describe('demo.gp', () => {
     );
   });
 
-  it('ignores a sound outside the track\'s list', async () => {
+  it('ignores a sound that is not in a track\'s list', async () => {
     const result = convert(await readGuitarPro(demo), {
-      patches: new Map([['clean-guitar', 'grand-piano']]),
+      patches: new Map([['clean-guitar', 'no-such-sound']]),
     });
     expect(result.tracks.find((track) => track.id === 'clean-guitar')?.patch)
       .toBe('clean-electric');
@@ -191,11 +191,14 @@ describe('written rhythm', () => {
 });
 
 describe('sounds', () => {
-  it('offers guitar sounds to the guitar, bass sounds to the bass, and none to drums', async () => {
+  it('offers a short list first and every family to guitar, bass and drums', async () => {
     const score = await readGuitarPro(demo);
-    expect(soundChoicesFor(score.tracks[0])).toEqual(GUITAR_SOUNDS);
-    expect(soundChoicesFor(score.tracks[1])).toEqual(BASS_SOUNDS);
-    expect(soundChoicesFor(score.tracks[2])).toEqual([]);
+    expect(soundGroupsFor(score.tracks[0])[0]).toEqual({ label: 'Guitars', ids: GUITAR_SOUNDS });
+    expect(soundGroupsFor(score.tracks[1])[0]).toEqual({ label: 'Basses', ids: BASS_SOUNDS });
+    expect(soundGroupsFor(score.tracks[2])[0].label).toBe('Kits');
+    expect(soundChoicesFor(score.tracks[0])).toContain('warm-pad');
+    expect(soundChoicesFor(score.tracks[1])).toContain('warm-pad');
+    expect(soundChoicesFor(score.tracks[2])).toHaveLength(8);
   });
 
   it('has a loudness for every sound the converter can pick', () => {
