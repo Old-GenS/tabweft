@@ -83,6 +83,13 @@ describe('patchOctave', () => {
     expect(patchOctave('studio-kit')).toBe(0);
     expect(patchOctave('glockenspiel')).toBe(1);
   });
+
+  it('uses the octave of a measured patch', () => {
+    expect(patchOctave('nylon-guitar')).toBe(-1);
+    expect(patchOctave('xylophone')).toBe(1);
+    expect(patchOctave('grand-piano')).toBe(0);
+    expect(patchOctave('concert-harp')).toBe(0);
+  });
 });
 
 describe('patchFor', () => {

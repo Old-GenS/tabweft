@@ -173,7 +173,8 @@ export function soundChoicesFor(track: GpTrack): string[] {
 }
 
 /**
- * How many octaves a bank patch sounds away from the written note: a plucked string's octave, or
+ * How many octaves a bank patch sounds away from the written note: a plucked string's or a measured
+ * instrument's octave, or
  * the octave of a synth patch's loudest oscillator (the first on a tie). Kits and samples play at
  * the written pitch.
  */
@@ -182,10 +183,14 @@ export function patchOctave(patch: string): number {
     kind?: string;
     oscs?: { octave: number; level: number }[];
     string?: { octave?: number };
+    piano?: { octave?: number };
     sample?: { octave?: number };
   } | undefined;
   if (!p || p.kind !== 'synth') return 0;
   if (p.string) return p.string.octave ?? 0;
+  // Measured instruments (Toneweft 0.3: piano, guitar, mallets, harp, bells) keep their octave on
+  // the `piano` field.
+  if (p.piano) return p.piano.octave ?? 0;
   let loudest: { octave: number; level: number } | undefined;
   for (const osc of p.oscs ?? []) {
     if (!loudest || osc.level > loudest.level) loudest = osc;
