@@ -182,14 +182,16 @@ export function patchOctave(patch: string): number {
     kind?: string;
     oscs?: { octave: number; level: number }[];
     string?: { octave?: number };
+    measured?: { octave?: number };
     piano?: { octave?: number };
     sample?: { octave?: number };
   } | undefined;
   if (!p || p.kind !== 'synth') return 0;
   if (p.string) return p.string.octave ?? 0;
-  // Measured instruments (Toneweft 0.3: piano, guitar, mallets, harp, bells) keep their octave on
-  // the `piano` field.
-  if (p.piano) return p.piano.octave ?? 0;
+  // Measured instruments (piano, guitar, mallets, harp, bells, plucked strings) keep their octave on
+  // the `measured` field (Toneweft 0.4; `piano` before).
+  const measured = p.measured ?? p.piano;
+  if (measured) return measured.octave ?? 0;
   let loudest: { octave: number; level: number } | undefined;
   for (const osc of p.oscs ?? []) {
     if (!loudest || osc.level > loudest.level) loudest = osc;
