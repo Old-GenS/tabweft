@@ -174,9 +174,8 @@ export function soundChoicesFor(track: GpTrack): string[] {
 
 /**
  * How many octaves a bank patch sounds away from the written note: a plucked string's or a measured
- * instrument's octave, or
- * the octave of a synth patch's loudest oscillator (the first on a tie). Kits and samples play at
- * the written pitch.
+ * instrument's octave, or the octave of a synth patch's loudest oscillator (the first on a tie).
+ * Kits and samples play at the written pitch.
  */
 export function patchOctave(patch: string): number {
   const p = INSTRUMENTS[patch] as {
