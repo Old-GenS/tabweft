@@ -28,7 +28,7 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
   general feature, is published, and is picked up by moving to that version.
 - Default track volumes come from Toneweft's `PATCH_LOUDNESS` table. After moving to a new Toneweft
   version, run `npm run check:balance -- public/demo.gp` and fix any flag in the role targets in
-  `src/convert/toSong.ts`.
+  `src/convert/toSong.ts`. Last run: Toneweft 0.6.4, demo.gp, no flags.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.
 - Every reader (GP7/8, GP6, GP3-5) fills the same model; the converter should not need to

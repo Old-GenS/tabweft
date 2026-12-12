@@ -36,7 +36,9 @@ multiple staves and voices (each its own track), and drums by General MIDI numbe
 notes than its time signature plays in full as extra bars of the same length. Vibrato, harmonics,
 tremolo picking and lyrics are not played; the page lists what was left out for each file.
 
-The sound is Toneweft's synthesized instruments, not sampled guitars.
+The sound is Toneweft's synthesized instruments, not sampled guitars. The guitars, basses and piano are
+measured from free recordings and rebuilt from those numbers on the browser's audio thread (an
+AudioWorklet, so the page needs HTTPS or localhost; on plain http they fall back to oscillators).
 
 ## How it works
 
