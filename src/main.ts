@@ -516,12 +516,20 @@ fileInput.addEventListener('change', () => {
   if (file) void openFile(file);
   fileInput.value = '';
 });
-drop.addEventListener('dragover', (e) => {
+// Files dropped anywhere on the page open, not only on the drop zone: a drop the page doesn't
+// cancel makes the browser open the file itself, and Firefox downloads a .gp file again.
+const dragsFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+window.addEventListener('dragover', (e) => {
+  if (!dragsFiles(e)) return;
   e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   drop.classList.add('over');
 });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
+window.addEventListener('dragleave', (e) => {
+  if (e.relatedTarget === null) drop.classList.remove('over');
+});
+window.addEventListener('drop', (e) => {
+  if (!dragsFiles(e)) return;
   e.preventDefault();
   drop.classList.remove('over');
   const file = e.dataTransfer?.files[0];
@@ -555,6 +563,7 @@ Object.assign(window, {
     get conversion() { return conversion; },
     get tabLayout() { return tabLayout; },
     get masterVolume() { return masterVolume; },
+    get fileName() { return fileName; },
     tickToSeconds,
   },
 });

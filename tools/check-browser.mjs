@@ -1,6 +1,7 @@
 // Browser check: starts a Vite server on a free port, opens the page in headless Chromium (muted),
 // loads the example (or a Guitar Pro file given as an argument), plays it, and checks the master
-// and track volumes, live mute, Sound menus, the wide tab panel, speed and loops. It fails on any
+// and track volumes, live mute, Sound menus, the wide tab panel, speed, loops and dropping a file
+// outside the drop zone. It fails on any
 // page error or when no sound is produced.
 // It reuses Toneweft's DevTools helper, which ships in the toneweft package.
 //   npm run check:browser
@@ -219,6 +220,23 @@ try {
   if (shots) await page.screenshot(`${shots}/phone.png`);
   const overflow = await ev(`document.documentElement.scrollWidth > window.innerWidth`);
   check(!overflow, 'no sideways scroll at phone width');
+
+  // A file dropped outside the drop zone must open in the page; an uncancelled drop makes the
+  // browser open the file itself (Firefox downloads it).
+  const drop = await ev(`(async () => {
+    const bytes = await (await fetch('demo.gp5')).arrayBuffer();
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'dropped.gp5'));
+    const target = document.getElementById('player');
+    const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt });
+    target.dispatchEvent(over);
+    const dropped = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt });
+    target.dispatchEvent(dropped);
+    return over.defaultPrevented && dropped.defaultPrevented;
+  })()`);
+  await sleep(800);
+  const opened = await ev(`window.tabweft.fileName`);
+  check(drop && opened === 'dropped.gp5', `file dropped on the player opens (${opened})`);
 } finally {
   await page.close();
   await server.close();
