@@ -1,8 +1,7 @@
 // Browser check: starts a Vite server on a free port, opens the page in headless Chromium (muted),
 // loads the example (or a Guitar Pro file given as an argument), plays it, and checks the master
 // and track volumes, live mute, Sound menus, the wide tab panel, speed, loops and dropping a file
-// outside the drop zone. It fails on any
-// page error or when no sound is produced.
+// outside the drop zone. It fails on any page error or when no sound is produced.
 // It reuses Toneweft's DevTools helper, which ships in the toneweft package.
 //   npm run check:browser
 //   npm run check:browser -- path/to/song.gp
