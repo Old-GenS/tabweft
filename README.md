@@ -69,7 +69,7 @@ checked with Toneweft's own tools (`npx toneweft check`, `npx toneweft balance`)
 ### How default volumes are chosen
 
 A track's default `vol=` comes from the measured loudness of its bank instrument and its role. The
-lead sits at a reference level, chords 2 dB under it, bass 5 dB under it, drums level with it, and
+lead sits at a reference level, chords 2 dB under it, bass 7 dB under it, drums 1 dB under it, and
 the other pitched roles 4 dB under it (the lead's reference is -27 LUFS at the track). Because
 `vol=` is a linear gain, the value is `10^((target - measured) / 20)`. A quiet instrument that needs
 more than 1 is written as `vol=1 vol.studio=<gain>` (Toneweft allows up to 4 there), so every sound

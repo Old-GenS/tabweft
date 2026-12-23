@@ -1,8 +1,8 @@
-import { FAMILIES, INSTRUMENTS, parseSong } from 'toneweft';
+import { FAMILIES, INSTRUMENTS, parseSong, patchOctave } from 'toneweft';
 import { describe, expect, it } from 'vitest';
 import { convert } from '../src/convert/toSong.ts';
 import {
-  GUITAR_SOUNDS, patchFor, patchOctave, soundChoicesFor, soundGroupsFor,
+  GUITAR_SOUNDS, patchFor, soundChoicesFor, soundGroupsFor,
 } from '../src/convert/instruments.ts';
 import type { GpBeat, GpMasterBar, GpNote, GpScore, GpTrack } from '../src/gp/model.ts';
 
@@ -75,20 +75,20 @@ const score = (extra: Partial<GpTrack>, midi: number): GpScore => ({
 
 describe('patchOctave', () => {
   it('uses the string octave for a plucked patch and the loudest oscillator otherwise', () => {
-    expect(patchOctave('clean-electric')).toBe(-1);
-    expect(patchOctave('clean-guitar')).toBe(-1);
-    expect(patchOctave('string-bass')).toBe(-1);
-    expect(patchOctave('guitar-wall')).toBe(0);
-    expect(patchOctave('saw-lead')).toBe(0);
-    expect(patchOctave('studio-kit')).toBe(0);
-    expect(patchOctave('glockenspiel')).toBe(1);
+    expect(patchOctave(INSTRUMENTS['clean-electric'])).toBe(-1);
+    expect(patchOctave(INSTRUMENTS['clean-guitar'])).toBe(-1);
+    expect(patchOctave(INSTRUMENTS['string-bass'])).toBe(-1);
+    expect(patchOctave(INSTRUMENTS['guitar-wall'])).toBe(0);
+    expect(patchOctave(INSTRUMENTS['saw-lead'])).toBe(0);
+    expect(patchOctave(INSTRUMENTS['studio-kit'])).toBe(0);
+    expect(patchOctave(INSTRUMENTS['glockenspiel'])).toBe(1);
   });
 
   it('uses the octave of a measured patch', () => {
-    expect(patchOctave('nylon-guitar')).toBe(-1);
-    expect(patchOctave('xylophone')).toBe(1);
-    expect(patchOctave('grand-piano')).toBe(0);
-    expect(patchOctave('concert-harp')).toBe(0);
+    expect(patchOctave(INSTRUMENTS['nylon-guitar'])).toBe(-1);
+    expect(patchOctave(INSTRUMENTS['xylophone'])).toBe(1);
+    expect(patchOctave(INSTRUMENTS['grand-piano'])).toBe(0);
+    expect(patchOctave(INSTRUMENTS['concert-harp'])).toBe(0);
   });
 });
 

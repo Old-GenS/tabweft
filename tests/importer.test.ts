@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { INSTRUMENTS, parseSong } from 'toneweft';
 import { describe, expect, it } from 'vitest';
 import { convert } from '../src/convert/toSong.ts';
-import { DURATIONS, spell } from '../src/convert/durations.ts';
+import { spell } from '../src/convert/durations.ts';
 import {
-  BASS_SOUNDS, drumName, GUITAR_SOUNDS, patchFor, soundChoicesFor, soundGroupsFor,
+  BASS_SOUNDS, GUITAR_SOUNDS, patchFor, soundChoicesFor, soundGroupsFor,
 } from '../src/convert/instruments.ts';
-import { PATCH_LOUDNESS } from 'toneweft';
+import { drumForMidi, DURATIONS, FAMILIES, PATCH_LOUDNESS } from 'toneweft';
 import { playOrder } from '../src/convert/repeats.ts';
 import type { GpMasterBar, GpScore } from '../src/gp/model.ts';
 import { child, parseXml, text } from '../src/gp/xml.ts';
@@ -74,10 +74,10 @@ describe('instruments', () => {
   });
 
   it('maps General MIDI drums', () => {
-    expect(drumName(36)).toBe('k');
-    expect(drumName(38)).toBe('s');
-    expect(drumName(42)).toBe('h');
-    expect(drumName(72)).toBeNull();
+    expect(drumForMidi(36)).toBe('k');
+    expect(drumForMidi(38)).toBe('s');
+    expect(drumForMidi(42)).toBe('h');
+    expect(drumForMidi(72)).toBeNull();
   });
 });
 
@@ -198,7 +198,7 @@ describe('sounds', () => {
     expect(soundGroupsFor(score.tracks[2])[0].label).toBe('Kits');
     expect(soundChoicesFor(score.tracks[0])).toContain('warm-pad');
     expect(soundChoicesFor(score.tracks[1])).toContain('warm-pad');
-    expect(soundChoicesFor(score.tracks[2])).toHaveLength(8);
+    expect(soundChoicesFor(score.tracks[2])).toHaveLength(Object.keys(FAMILIES.kits).length);
   });
 
   it('has a loudness for every sound the converter can pick', () => {
