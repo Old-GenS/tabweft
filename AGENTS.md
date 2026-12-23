@@ -26,9 +26,11 @@ Commands: `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`,
 - Toneweft comes from npm at an exact version in `package.json`. Don't change Toneweft from this
   repo; an engine feature Tabweft needs (a guitar technique, a sound) goes into Toneweft as a
   general feature, is published, and is picked up by moving to that version.
+- Note names, durations, drum numbers, patch octaves and loudness are Toneweft's functions: look there
+  before writing one here. `npm test` runs `toneweft copies`, which fails on pasted code.
 - Default track volumes come from Toneweft's `PATCH_LOUDNESS` table. After moving to a new Toneweft
   version, run `npm run check:balance -- public/demo.gp` and fix any flag in the role targets in
-  `src/convert/toSong.ts`. Last run: Toneweft 0.6.4, demo.gp, no flags.
+  `src/convert/toSong.ts`. Last run: Toneweft 0.10.0, demo.gp, no flags.
 - The converter writes Toneweft song text and the page plays only what `parseSong()` accepts. Never
   build a Toneweft `Song` object by hand.
 - Every reader (GP7/8, GP6, GP3-5) fills the same model; the converter should not need to

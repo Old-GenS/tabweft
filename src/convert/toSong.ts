@@ -12,13 +12,13 @@
 // picking and lyrics are not played.
 
 import {
-  midiName, PATCH_LOUDNESS, ROLE_RANGES, type PitchedRole, type Role, type StyleId,
+  drumForMidi, DURATIONS, INSTRUMENTS, midiName, patchOctave, ROLE_RANGES, volumeForLoudness, type PitchedRole, type Role, type StyleId,
 } from 'toneweft';
 import type { GpBeat, GpNote, GpScore, GpTrack } from '../gp/model.ts';
 import { bendSpans, type BendSpan } from './bends.ts';
-import { DURATIONS, MIN_TICKS, snap, spell } from './durations.ts';
+import { MIN_TICKS, snap, spell } from './durations.ts';
 import {
-  drumName, isBassTrack, patchFor, patchOctave, soundChoicesFor, soundGroupsFor,
+  isBassTrack, patchFor, soundChoicesFor, soundGroupsFor,
   type SoundGroup,
 } from './instruments.ts';
 import { playOrder } from './repeats.ts';
@@ -59,7 +59,7 @@ const TARGET_LUFS = -27;
 const MAX_GAIN = 4;
 /** How far each role sits under the lead's reference loudness. */
 const ROLE_OFFSET: Record<Role, number> = {
-  lead: 0, lead2: -4, counter: -4, pad: -4, chords: -2, bass: -5, arp: -4, drums: 0,
+  lead: 0, lead2: -4, counter: -4, pad: -4, chords: -2, bass: -7, arp: -4, drums: -1,
 };
 
 /**
@@ -67,10 +67,9 @@ const ROLE_OFFSET: Record<Role, number> = {
  * Above 1 it is written as `vol.<style>=`, since `vol=` stops at 1.
  */
 function defaultVolume(patch: string, role: Role): number {
-  const loudness = PATCH_LOUDNESS[patch];
-  if (loudness === undefined) return role === 'drums' ? 0.7 : role === 'bass' ? 0.6 : 0.8;
-  const target = TARGET_LUFS + ROLE_OFFSET[role];
-  return Math.round(clamp(10 ** ((target - loudness) / 20), 0.05, MAX_GAIN) * 100) / 100;
+  const volume = volumeForLoudness(patch, TARGET_LUFS + ROLE_OFFSET[role]);
+  if (volume === null) return role === 'drums' ? 0.7 : role === 'bass' ? 0.6 : 0.8;
+  return Math.round(clamp(volume, 0.05, MAX_GAIN) * 100) / 100;
 }
 
 export interface Conversion {
@@ -253,7 +252,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
     const sounds = soundChoicesFor(lane.track);
     const wanted = options.patches?.get(id);
     const patch = wanted !== undefined && sounds.includes(wanted) ? wanted : defaultPatch;
-    const shift = -12 * patchOctave(patch);
+    const shift = -12 * patchOctave(INSTRUMENTS[patch]);
 
     // A written bar's events, with starts in exact (unsnapped) ticks and grace notes placed
     // around their main beat.
@@ -262,7 +261,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
       if (!beat.notes.length) return event;
       let entries: { pitch: number; bend: GpNote['bend'] | null; string: number | null; ring: boolean }[];
       if (drums) {
-        const mapped = beat.notes.map((note) => (drumName(note.midi) ? note.midi : null));
+        const mapped = beat.notes.map((note) => (drumForMidi(note.midi) ? note.midi : null));
         drumsDropped += mapped.filter((pitch) => pitch === null).length;
         entries = mapped
           .filter((pitch): pitch is number => pitch !== null)
@@ -665,7 +664,7 @@ export function convert(score: GpScore, options: ConvertOptions = {}): Conversio
 
     let velocity = 100;
     const name = (pitches: number[]) => {
-      const names = drums ? pitches.map((p) => drumName(p)!) : pitches.map((p) => midiName(p));
+      const names = drums ? pitches.map((p) => drumForMidi(p)!) : pitches.map((p) => midiName(p));
       const unique = [...new Set(names)];
       return unique.length === 1 ? unique[0] : `[${unique.join(' ')}]`;
     };

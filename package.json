@@ -13,14 +13,14 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && toneweft copies src tools",
     "typecheck": "tsc --noEmit",
     "check:gp": "node tools/check-gp.ts",
     "check:browser": "node tools/check-browser.mjs",
     "check:balance": "node tools/check-balance.mjs"
   },
   "dependencies": {
-    "toneweft": "0.6.9"
+    "toneweft": "0.10.0"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

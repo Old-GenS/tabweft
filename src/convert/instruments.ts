@@ -1,6 +1,6 @@
-// Chooses a Toneweft bank instrument for a Guitar Pro track, maps General MIDI drum numbers to
-// Toneweft's drum names, and lists the sounds a track can be switched to. The choice uses the
-// track's General MIDI program first and Guitar Pro's instrument type second.
+// Chooses a Toneweft bank instrument for a Guitar Pro track and lists the sounds a track
+// can be switched to. The choice uses the track's General MIDI program first and Guitar Pro's
+// instrument type second.
 
 import { FAMILIES, INSTRUMENTS } from 'toneweft';
 import type { GpTrack } from '../gp/model.ts';
@@ -172,33 +172,6 @@ export function soundChoicesFor(track: GpTrack): string[] {
   return [...new Set(soundGroupsFor(track).flatMap((group) => group.ids))];
 }
 
-/**
- * How many octaves a bank patch sounds away from the written note: a plucked string's or a measured
- * instrument's octave, or the octave of a synth patch's loudest oscillator (the first on a tie).
- * Kits and samples play at the written pitch.
- */
-export function patchOctave(patch: string): number {
-  const p = INSTRUMENTS[patch] as {
-    kind?: string;
-    oscs?: { octave: number; level: number }[];
-    string?: { octave?: number };
-    measured?: { octave?: number };
-    piano?: { octave?: number };
-    sample?: { octave?: number };
-  } | undefined;
-  if (!p || p.kind !== 'synth') return 0;
-  if (p.string) return p.string.octave ?? 0;
-  // Measured instruments (piano, guitar, mallets, harp, bells, plucked strings) keep their octave on
-  // the `measured` field (Toneweft 0.4; `piano` before).
-  const measured = p.measured ?? p.piano;
-  if (measured) return measured.octave ?? 0;
-  let loudest: { octave: number; level: number } | undefined;
-  for (const osc of p.oscs ?? []) {
-    if (!loudest || osc.level > loudest.level) loudest = osc;
-  }
-  return loudest?.octave ?? 0;
-}
-
 /** The display name of a bank instrument: its own name, or a title-cased id as a fallback. */
 export function soundName(id: string): string {
   const patch = INSTRUMENTS[id];
@@ -208,26 +181,4 @@ export function soundName(id: string): string {
     .filter(Boolean)
     .map((word) => word[0].toUpperCase() + word.slice(1))
     .join(' ');
-}
-
-// General MIDI percussion numbers to Toneweft drum names (k rim s cl tl h tm oh cr th rd). Hand
-// percussion goes to the nearest kit piece: bongos and timbales to the high tom, congas and surdo
-// lower, shakers and the guiro to the closed hi-hat, bells and blocks to the rim. Whistles, the
-// cuica and the vibraslap have no stand-in and are not played.
-const GM_DRUMS: Record<number, string> = {
-  35: 'k', 36: 'k',
-  37: 'rim', 31: 'rim', 33: 'rim', 34: 'rim', 67: 'rim', 68: 'rim', 75: 'rim', 76: 'rim', 77: 'rim',
-  38: 's', 40: 's', 91: 's',
-  39: 'cl', 54: 'cl', 85: 'cl',
-  41: 'tl', 43: 'tl', 45: 'tm', 47: 'tm', 48: 'th', 50: 'th',
-  60: 'th', 61: 'th', 62: 'tm', 63: 'tm', 64: 'tl', 65: 'th', 66: 'tm', 86: 'tl', 87: 'tl',
-  42: 'h', 44: 'h', 69: 'h', 70: 'h', 73: 'h', 74: 'h', 80: 'h', 81: 'h', 82: 'h',
-  92: 'oh', 46: 'oh',
-  49: 'cr', 52: 'cr', 55: 'cr', 57: 'cr',
-  51: 'rd', 53: 'rd', 59: 'rd', 56: 'rd',
-};
-
-/** The Toneweft drum name for a General MIDI percussion number, or null when there is no match. */
-export function drumName(midi: number): string | null {
-  return GM_DRUMS[midi] ?? null;
 }

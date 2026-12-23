@@ -8,7 +8,7 @@
 //   SHOTS=tmp/shots npm run check:browser     (also saves desktop and phone screenshots)
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
-import { openEdge, sleep } from '../node_modules/toneweft/tools/browser/cdp.mjs';
+import { openEdge, sleep } from 'toneweft/tools/browser';
 
 const file = process.argv[2] ? resolve(process.argv[2]) : null;
 const shots = process.env.SHOTS;
