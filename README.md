@@ -64,7 +64,7 @@ AudioWorklet, so the page needs HTTPS or localhost; on plain http they fall back
   the song at the same place; volume and mute are applied to the running engine from its layers.
 
 The song text is the boundary between the importer and the engine, so any conversion can be read,
-checked with Toneweft's own tools (`npx toneweft check`, `npx toneweft balance`) and saved.
+checked with Toneweft's own tool (`npx toneweft check`) and saved.
 
 ### How default volumes are chosen
 
@@ -74,8 +74,8 @@ the other pitched roles 4 dB under it (the lead's reference is -27 LUFS at the t
 `vol=` is a linear gain, the value is `10^((target - measured) / 20)`. A quiet instrument that needs
 more than 1 is written as `vol=1 vol.studio=<gain>` (Toneweft allows up to 4 there), so every sound
 in a Sound menu reaches its target. The measured loudness is Toneweft's `PATCH_LOUDNESS` (made by
-its `npm run patch-levels`, ported from Drumline Radio), and `npm run check:balance` runs Toneweft's
-balance check on a converted file, so the defaults are checked with the same numbers Toneweft's
+its `npm run patch-levels`, ported from Drumline Radio), and `npm run check:balance` runs
+`toneweft check` on a converted file, so the defaults are checked with the same numbers Toneweft's
 own tools report.
 
 ## Commands
@@ -88,7 +88,7 @@ npm run typecheck
 npm run build                        # typecheck + production build in dist/
 npm run check:gp -- <folder|file>    # convert Guitar Pro files and parse the results with Toneweft
 npm run check:gp -- <folder> --write tmp/out   # ... and save each conversion as a .song file
-npm run check:balance -- <file>      # convert a file and run Toneweft's balance check on it
+npm run check:balance -- <file>      # convert a file and run toneweft check on it
 npm run check:browser                # headless browser check of the page with the example
 npm run check:browser -- song.gp     # ... with your own file
 node tools/make-demo.ts              # rebuild public/demo.gp, demo.gp5 and demo.gpx, the example and test fixtures
@@ -122,7 +122,7 @@ out the formats and shared what they found:
 
 Built with [TypeScript](https://www.typescriptlang.org/), [Vite](https://vite.dev/) and
 [Vitest](https://vitest.dev/). The sound is [Toneweft](https://github.com/Old-GenS/toneweft), and
-the default track volumes are measured with Toneweft's own balance and gated-loudness tools.
+the default track volumes are measured with Toneweft's own loudness tools.
 What we learned about the formats is written up in [docs/gpif.md](docs/gpif.md) and
 [docs/gp5.md](docs/gp5.md) for anyone doing the same.
 
